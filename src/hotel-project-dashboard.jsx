@@ -2,6 +2,7 @@ import { useState, useMemo, useEffect, useCallback, useRef, Fragment } from "rea
 import { createPortal } from "react-dom";
 import { createClient } from "@supabase/supabase-js";
 import OrganicLoader from "./OrganicLoader.jsx";
+import SchedulePage from "./schedule/SchedulePage.jsx";
 import { LIGHT_TOKENS, DARK_TOKENS } from "./theme.js";
 import { GLASS_BG, GLASS_BG_HOVER, RIM, RIM_HOVER, CTA_CLASS, tint, glassTint, PANEL_SHADOW, MODAL_SHADOW } from "./glassFx.js";
 
@@ -598,6 +599,7 @@ const ICONS = {
   check:      "M20 6L9 17l-5-5",
   bell:       "M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9 M13.73 21a2 2 0 0 1-3.46 0",
   calendar:   "M3 4h18v18H3z M3 9h18 M8 2v4 M16 2v4",
+  gantt:      "M3 6h9 M8 12h12 M13 18h8",
   search:     "M11 19a8 8 0 1 0 0-16 8 8 0 0 0 0 16z M21 21l-4.35-4.35",
   sort:       "M3 6h18 M7 12h10 M10 18h4",
   user:       "M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2 M12 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8z",
@@ -4421,10 +4423,10 @@ const ProjectDetail = ({ project, isNew, onUpdate, onBack, onDelete, allPics, se
   const totalItems = calcTotal(info.products, info.integrations);
   const totalPct   = totalItems===0 ? 0 : Math.round(((basicCount+acaCount+tmspCount+faqCount+b2Count+gwCount)/totalItems)*100);
 
-  // Steps: 0=info, 1=batch1, 2=batch2, 3=jira, 4=tasks, 5=overview
-  const STEPS = ["專案資訊","第一批資料","第二批資料","Jira 子任務","任務紀錄","總覽"];
+  // Steps: 0=info, 1=batch1, 2=batch2, 3=jira, 4=tasks, 5=overview, 6=schedule（時程 Phase 1a 預覽；1b 起取代 4）
+  const STEPS = ["專案資訊","第一批資料","第二批資料","Jira 子任務","任務紀錄","總覽","時程"];
   // 每個分頁對應的 SVG icon（原本是圓圈編號，數字在圓圈裡視覺偏下，換成 icon 就沒有這個問題）
-  const STEP_ICONS = ["building","clipboardList","layers","checkSquare","calendar","grid"];
+  const STEP_ICONS = ["building","clipboardList","layers","checkSquare","calendar","grid","gantt"];
 
   const LockScreen = ({ msg }) => (
     <div style={{ textAlign:"center", padding:"60px 0", color:C.textLight }}>
@@ -4492,7 +4494,7 @@ const ProjectDetail = ({ project, isNew, onUpdate, onBack, onDelete, allPics, se
         })}
       </div>
 
-      <div style={{ maxWidth:820, margin:"0 auto", padding:"32px 32px 80px" }}>
+      <div style={{ maxWidth:step===6?1280:820, margin:"0 auto", padding:"32px 32px 80px" }}>
 
         {/* Step 0: 專案資訊 */}
         {step===0 && (
@@ -5006,6 +5008,12 @@ const ProjectDetail = ({ project, isNew, onUpdate, onBack, onDelete, allPics, se
           <div style={{ marginTop:24 }}>
             <NavRow onBack={()=>setStep(3)} onNext={()=>setStep(5)} nextLabel="查看總覽 →" nextColor={C.accent}/>
           </div>
+        )}
+
+        {/* Step 6: 時程（Phase 1a 預覽，唯讀；邏輯在 src/schedule/） */}
+        {step===6&&(
+          <SchedulePage db={sb} projectId={project.id} glass={GLASS}
+            region={info.region==="其他"?(info.regionOther||""):info.region} info={info} tasks={tasks}/>
         )}
 
         {/* Step 5: 總覽 */}
@@ -5808,7 +5816,8 @@ export default function App() {
         const tasksByProject = {};
         (taskRows??[]).forEach(t => {
           if (!tasksByProject[t.project_id]) tasksByProject[t.project_id]=[];
-          tasksByProject[t.project_id].push({ id:t.id, project_id:t.project_id, name:t.name||"", description:t.description||"", type:t.type||"deadline", deadline:t.deadline||"", period_start:t.period_start||"", period_end:t.period_end||"", url:t.url||"", is_internal:t.is_internal??true, completed:t.completed??false });
+          tasksByProject[t.project_id].push({ id:t.id, project_id:t.project_id, name:t.name||"", description:t.description||"", type:t.type||"deadline", deadline:t.deadline||"", period_start:t.period_start||"", period_end:t.period_end||"", url:t.url||"", is_internal:t.is_internal??true, completed:t.completed??false,
+            kind:t.kind??null, parent_id:t.parent_id??null, sort_order:t.sort_order??0, pic:t.pic||"", progress:t.progress??0, duration_wd:t.duration_wd??null, start_constraint:t.start_constraint||"auto" });
         });
         const projs = (rows??[]).map(r=>({ ...dbToUi(r,progMap[r.id]), tasks:tasksByProject[r.id]||[] }));
         setProjects(projs);
