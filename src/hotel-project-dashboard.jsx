@@ -159,18 +159,16 @@ const GLOBAL_CSS = `
        單一 viewport，不管畫面多大、捲到哪裡都看得到色暈，不是只在角落放幾個色塊。
        background-attachment:fixed 讓色暈固定貼在視窗上，不隨頁面內容捲動位移。 */
     background:
-      var(--canvas-grain),
-      linear-gradient(var(--canvas-veil), var(--canvas-veil)),
       var(--canvas-art),
       radial-gradient(1200px 900px at 6% -8%, var(--canvas-glow-1), transparent 60%),
       radial-gradient(1100px 850px at 100% 18%, var(--canvas-glow-2), transparent 55%),
       radial-gradient(1000px 800px at 32% 115%, var(--canvas-glow-3), transparent 55%),
       var(--bg);
-    /* 六個圖層依序：顆粒（400px 可平鋪小圖）、面紗 --canvas-veil（壓低底圖對比，保證文字可讀）、底圖（cover）、三層色暈。2026-12-07 起 --canvas-art／--canvas-grain
-       由 theme.js 提供（淺色／深色各自一張）；jim mode 把兩者設成 none，只剩色暈。 */
-    background-size: 400px 400px, auto, cover, auto, auto, auto;
-    background-position: 0 0, 0 0, center, 0 0, 0 0, 0 0;
-    background-repeat: repeat, no-repeat, no-repeat, no-repeat, no-repeat, no-repeat;
+    /* 五個圖層依序：底圖 --canvas-art（cover；色帶只在四個角，中央透出 --bg）、三層色暈（jim mode 專用，平常 transparent）、--bg。
+       底圖由 theme.js 提供（淺色／深色各自一張）；jim mode 把它設成 none。 */
+    background-size: cover, auto, auto, auto, auto;
+    background-position: center, 0 0, 0 0, 0 0, 0 0;
+    background-repeat: no-repeat, no-repeat, no-repeat, no-repeat, no-repeat;
     background-attachment: fixed; }
   ::-webkit-scrollbar { width: 5px; }
   ::-webkit-scrollbar-track { background: transparent; }
@@ -332,7 +330,7 @@ const GLOBAL_CSS = `
     --row-hover: #0c140c;
     --glass-surface: rgba(6,10,6,0.55);
     --glass-surface-hover: rgba(12,20,12,0.72);
-    --canvas-art: none; --canvas-grain: none; --canvas-veil: transparent; --text-canvas: #00cc33;
+    --canvas-art: none; --text-canvas: #00cc33;
     --canvas-glow-1: rgba(0,255,65,0.18);
     --canvas-glow-2: rgba(0,255,65,0.12);
     --canvas-glow-3: rgba(0,255,65,0.15);

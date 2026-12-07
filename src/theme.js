@@ -52,13 +52,12 @@ export const LIGHT_TOKENS = `
     --row-hover: rgba(232,98,26,0.14); /* 列表列 hover／focus：淺色用透明品牌橘（灰底在白玻璃上看不出來）；深色沿用 surface-raised */
     --glass-surface: rgba(255,255,255,0.90);
     --glass-surface-hover: rgba(255,255,255,0.95);
-    /* 2026-12-07：全站背景改為 Acid Graphics × Y2K 色帶底圖（public/canvas/，淺色／深色各一張，
-       由 scripts/gen_canvas.py 產生）。底圖取代原本的三層色暈，所以 glow 三色清成透明；
+    /* 2026-12-07：全站背景 = 底色 --bg ＋ Acid Graphics × Y2K 色帶底圖（public/canvas/，淺色／深色各一張）。
+       色帶只出現在四個角落，中央就是 --bg（深灰／白色佔大宗）；底圖由 scripts/gen_canvas.py 產生，
+       底色須與 --bg 一致。底圖取代原本的三層色暈，所以 glow 三色清成透明；
        jim mode（jsx 的 html.jim-mode-effect）仍用 glow 駭客綠，並把 --canvas-art 設成 none。 */
-    --canvas-veil: rgba(255,255,255,0.22);
     --text-canvas: #1F1F1F; /* 直接放在底圖上的小字（頁面副標、分組標籤）；卡片裡的字照常用 --text-mid */
     --canvas-art: url(/canvas/canvas-light.webp);
-    --canvas-grain: url(/canvas/canvas-grain.png);
     --canvas-glow-1: transparent;
     --canvas-glow-2: transparent;
     --canvas-glow-3: transparent;
@@ -103,12 +102,10 @@ export const DARK_TOKENS = `
     --prod-ava:#4d90d4; --prod-avt:#22c4de; --prod-aca:#22a474;
     --prod-tmsp:#a78bfa; --prod-gw:#f59e0b; --prod-kms:#e879a0; --prod-sitechat:#818cf8; --prod-xviewer:#8cc63f;
     --row-hover: #2A2A36;
-    --glass-surface: rgba(33,33,43,0.74);
-    --glass-surface-hover: rgba(42,42,54,0.84);
-    --canvas-veil: rgba(10,10,16,0.30);
+    --glass-surface: rgba(33,33,43,0.84);
+    --glass-surface-hover: rgba(42,42,54,0.90);
     --text-canvas: #C8C8D2;
     --canvas-art: url(/canvas/canvas-dark.webp);
-    --canvas-grain: url(/canvas/canvas-grain.png);
     --canvas-glow-1: transparent;
     --canvas-glow-2: transparent;
     --canvas-glow-3: transparent;
