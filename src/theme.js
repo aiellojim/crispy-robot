@@ -18,8 +18,8 @@ export const LIGHT_TOKENS = `
     --border: #E5E5E5;
     --border-mid: #D4D4D4;
     --text: #111111;
-    --text-mid: #6B6B6B;
-    --text-subtle: #707070;
+    --text-mid: #5F5F5F;
+    --text-subtle: #656565;
     --accent: #E8621A;
     --accent-text: #E8621A;
     --on-accent: #FFFFFF;
@@ -50,11 +50,18 @@ export const LIGHT_TOKENS = `
     --prod-ava:#1e6fb5; --prod-avt:#0e7490; --prod-aca:#0e7a5a;
     --prod-tmsp:#7c3aed; --prod-gw:#b45309; --prod-kms:#be185d; --prod-sitechat:#4338ca; --prod-xviewer:#4d7c0f;
     --row-hover: rgba(232,98,26,0.14); /* 列表列 hover／focus：淺色用透明品牌橘（灰底在白玻璃上看不出來）；深色沿用 surface-raised */
-    --glass-surface: rgba(255,255,255,0.62);
-    --glass-surface-hover: rgba(255,255,255,0.78);
-    --canvas-glow-1: rgba(30,111,181,0.40);
-    --canvas-glow-2: rgba(232,98,26,0.34);
-    --canvas-glow-3: rgba(14,122,90,0.32);
+    --glass-surface: rgba(255,255,255,0.90);
+    --glass-surface-hover: rgba(255,255,255,0.95);
+    /* 2026-12-07：全站背景改為 Acid Graphics × Y2K 色帶底圖（public/canvas/，淺色／深色各一張，
+       由 scripts/gen_canvas.py 產生）。底圖取代原本的三層色暈，所以 glow 三色清成透明；
+       jim mode（jsx 的 html.jim-mode-effect）仍用 glow 駭客綠，並把 --canvas-art 設成 none。 */
+    --canvas-veil: rgba(255,255,255,0.22);
+    --text-canvas: #1F1F1F; /* 直接放在底圖上的小字（頁面副標、分組標籤）；卡片裡的字照常用 --text-mid */
+    --canvas-art: url(/canvas/canvas-light.webp);
+    --canvas-grain: url(/canvas/canvas-grain.png);
+    --canvas-glow-1: transparent;
+    --canvas-glow-2: transparent;
+    --canvas-glow-3: transparent;
   `;
 
 export const DARK_TOKENS = `
@@ -96,11 +103,15 @@ export const DARK_TOKENS = `
     --prod-ava:#4d90d4; --prod-avt:#22c4de; --prod-aca:#22a474;
     --prod-tmsp:#a78bfa; --prod-gw:#f59e0b; --prod-kms:#e879a0; --prod-sitechat:#818cf8; --prod-xviewer:#8cc63f;
     --row-hover: #2A2A36;
-    --glass-surface: rgba(33,33,43,0.55);
-    --glass-surface-hover: rgba(42,42,54,0.72);
-    --canvas-glow-1: rgba(77,144,212,0.40);
-    --canvas-glow-2: rgba(232,98,26,0.36);
-    --canvas-glow-3: rgba(34,164,116,0.32);
+    --glass-surface: rgba(33,33,43,0.74);
+    --glass-surface-hover: rgba(42,42,54,0.84);
+    --canvas-veil: rgba(10,10,16,0.30);
+    --text-canvas: #C8C8D2;
+    --canvas-art: url(/canvas/canvas-dark.webp);
+    --canvas-grain: url(/canvas/canvas-grain.png);
+    --canvas-glow-1: transparent;
+    --canvas-glow-2: transparent;
+    --canvas-glow-3: transparent;
     `;
 
 // ─── 字級／圓角收斂（UI 3，2026-10-30）──────────────────────────────────────────

@@ -101,6 +101,7 @@ const C = {
   borderMid:  "var(--border-mid)",
   text:       "var(--text)",
   textMid:    "var(--text-mid)",
+  textCanvas: "var(--text-canvas)", // 直接放在背景底圖上（沒有卡片墊底）的小字專用，見 theme.js
   textLight:  "var(--text-subtle)",
   accent:       "var(--accent)",
   accentText:   "var(--accent-text)",
@@ -158,10 +159,18 @@ const GLOBAL_CSS = `
        單一 viewport，不管畫面多大、捲到哪裡都看得到色暈，不是只在角落放幾個色塊。
        background-attachment:fixed 讓色暈固定貼在視窗上，不隨頁面內容捲動位移。 */
     background:
+      var(--canvas-grain),
+      linear-gradient(var(--canvas-veil), var(--canvas-veil)),
+      var(--canvas-art),
       radial-gradient(1200px 900px at 6% -8%, var(--canvas-glow-1), transparent 60%),
       radial-gradient(1100px 850px at 100% 18%, var(--canvas-glow-2), transparent 55%),
       radial-gradient(1000px 800px at 32% 115%, var(--canvas-glow-3), transparent 55%),
       var(--bg);
+    /* 六個圖層依序：顆粒（400px 可平鋪小圖）、面紗 --canvas-veil（壓低底圖對比，保證文字可讀）、底圖（cover）、三層色暈。2026-12-07 起 --canvas-art／--canvas-grain
+       由 theme.js 提供（淺色／深色各自一張）；jim mode 把兩者設成 none，只剩色暈。 */
+    background-size: 400px 400px, auto, cover, auto, auto, auto;
+    background-position: 0 0, 0 0, center, 0 0, 0 0, 0 0;
+    background-repeat: repeat, no-repeat, no-repeat, no-repeat, no-repeat, no-repeat;
     background-attachment: fixed; }
   ::-webkit-scrollbar { width: 5px; }
   ::-webkit-scrollbar-track { background: transparent; }
@@ -323,6 +332,7 @@ const GLOBAL_CSS = `
     --row-hover: #0c140c;
     --glass-surface: rgba(6,10,6,0.55);
     --glass-surface-hover: rgba(12,20,12,0.72);
+    --canvas-art: none; --canvas-grain: none; --canvas-veil: transparent; --text-canvas: #00cc33;
     --canvas-glow-1: rgba(0,255,65,0.18);
     --canvas-glow-2: rgba(0,255,65,0.12);
     --canvas-glow-3: rgba(0,255,65,0.15);
@@ -2147,7 +2157,7 @@ const HomePage = ({ projects, onOpen, onDelete, onOpenNotif, meName }) => {
             const mine = meKey && isMine(proj);
             const divider = showGroups && (idx === 0 ? mine : (!mine && idx === mineCount))
               ? <div key={"grp-"+idx} style={{ gridColumn:"1 / -1", display:"flex", alignItems:"center", gap:10, margin: idx===0 ? "0" : "8px 0 -4px" }}>
-                  <span style={{ fontSize:12, fontWeight:500, color:"var(--text-mid)" }}>{mine ? `我負責的（${mineCount}）` : `其他人的專案（${ordered.length - mineCount}）`}</span>
+                  <span style={{ fontSize:12, fontWeight:500, color:"var(--text-canvas)" }}>{mine ? `我負責的（${mineCount}）` : `其他人的專案（${ordered.length - mineCount}）`}</span>
                   <div style={{ flex:1, height:1, background:"var(--border)" }}/>
                 </div>
               : null;
@@ -3689,7 +3699,7 @@ const JiraTab = ({ epicUrl, projectInfo, projectId, onBack, onNext, accessToken 
         <div>
           <h2 style={{ fontSize:20, fontWeight:500, color:C.text, margin:"0 0 4px" }}>Jira 子任務</h2>
           {epicId
-            ? <p style={{ fontSize:13, color:C.textMid, margin:0 }}>Epic：<span style={{ fontFamily:"'DM Mono',monospace", color:C.accentText }}>{epicId}</span></p>
+            ? <p style={{ fontSize:13, color:C.textCanvas, margin:0 }}>Epic：<span style={{ fontFamily:"'DM Mono',monospace", color:C.accentText }}>{epicId}</span></p>
             : <p style={{ fontSize:13, color:C.red, margin:0 }}>尚未填寫 Jira Epic 連結，請至「專案資訊」tab 填寫。</p>}
         </div>
         {epicId && (
@@ -3996,7 +4006,7 @@ const TasksTab = ({ projectId, tasks, onTasksChange }) => {
       <div style={{ display:"flex", alignItems:"center", justifyContent:"space-between", marginBottom:selectedIds.size>0?12:24 }}>
         <div>
           <h2 style={{ fontSize:20, fontWeight:500, color:C.text, margin:"0 0 4px" }}>任務紀錄</h2>
-          <p style={{ fontSize:13, color:C.textMid, margin:0 }}>記錄與此專案相關的任務與期限</p>
+          <p style={{ fontSize:13, color:C.textCanvas, margin:0 }}>記錄與此專案相關的任務與期限</p>
         </div>
         <div style={{ display:"flex", gap:8, alignItems:"center" }}>
           {tasks.length > 0 && (
@@ -4491,7 +4501,7 @@ const ProjectDetail = ({ project, isNew, onUpdate, onBack, onDelete, allPics, se
             <div style={{ marginBottom:24, display:"flex", alignItems:"flex-start", justifyContent:"space-between", gap:12 }}>
               <div>
                 <h2 style={{ fontSize:20, fontWeight:500, color:C.text, margin:"0 0 5px" }}>專案基本資訊</h2>
-                <p style={{ fontSize:13, color:C.textMid, margin:0 }}>填寫飯店基本資料與購置設備</p>
+                <p style={{ fontSize:13, color:C.textCanvas, margin:0 }}>填寫飯店基本資料與購置設備</p>
               </div>
               <button onClick={()=>setShowCustomerAccess(true)}
                 style={{ display:"flex", alignItems:"center", gap:6, padding:"7px 14px", flexShrink:0,
@@ -4886,7 +4896,7 @@ const ProjectDetail = ({ project, isNew, onUpdate, onBack, onDelete, allPics, se
                   <h2 style={{ fontSize:20, fontWeight:500, color:C.text, margin:"0 0 6px" }}>第一批資料</h2>
                   <div style={{ display:"flex", alignItems:"center", gap:10, marginTop:4 }}>
                     <span style={{ fontSize:12, background:C.greenLight, color:C.green, border:`1px solid ${C.green}44`, borderRadius:6, padding:"2px 10px", fontWeight:500 }}>第一批</span>
-                    {info.batch1Deadline&&<span style={{ fontSize:12, color:C.textMid }}>期限：{info.batch1Deadline}</span>}
+                    {info.batch1Deadline&&<span style={{ fontSize:12, color:C.textCanvas }}>期限：{info.batch1Deadline}</span>}
                   </div>
                 </div>
                 {hasAva&&(
@@ -4961,7 +4971,7 @@ const ProjectDetail = ({ project, isNew, onUpdate, onBack, onDelete, allPics, se
                   </div>
                   <div style={{ display:"flex", alignItems:"center", gap:10, marginTop:8 }}>
                     <span style={{ fontSize:12, background:C.purpleLight, color:C.purple, border:`1px solid ${C.purple}44`, borderRadius:6, padding:"2px 10px", fontWeight:500 }}>第二批</span>
-                    {info.batch2Deadline&&<span style={{ fontSize:12, color:C.textMid }}>期限：{info.batch2Deadline}</span>}
+                    {info.batch2Deadline&&<span style={{ fontSize:12, color:C.textCanvas }}>期限：{info.batch2Deadline}</span>}
                   </div>
                 </div>
                 {hasAva&&BATCH2_ITEMS.map((item,idx)=>(
@@ -5006,7 +5016,7 @@ const ProjectDetail = ({ project, isNew, onUpdate, onBack, onDelete, allPics, se
               <div style={{ display:"flex", alignItems:"flex-start", justifyContent:"space-between", gap:12 }}>
                 <div>
                   <h2 style={{ fontSize:20, fontWeight:500, color:C.text, margin:"0 0 5px" }}>專案總覽</h2>
-                  <p style={{ fontSize:13, color:C.textMid, margin:0 }}>
+                  <p style={{ fontSize:13, color:C.textCanvas, margin:0 }}>
                     所有資料的完成度一覽
                     {project.updatedAt&&<span style={{ marginLeft:12, color:C.textLight }}>· 最後更新：{new Date(project.updatedAt).toLocaleString("zh-TW",{ month:"numeric", day:"numeric", hour:"2-digit", minute:"2-digit" })}</span>}
                   </p>
