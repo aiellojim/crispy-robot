@@ -1,6 +1,6 @@
 # 專案時程（Schedule）擴充路線圖
 
-> 建立：2026-12-07。狀態：規劃中，尚未動工。本檔是規劃文件，不是架構決策；`docs/architecture.md` 要等 Phase 0 驗收後、經 Jim 同意再補。
+> 建立：2026-12-07。狀態：Phase 0 已完成（2026-12-07）；Phase 1 待開工。本檔是規劃文件，不是架構決策；`docs/architecture.md` 要等 Phase 0 驗收後、經 Jim 同意再補。
 > 真值來源優先序：程式碼 > 本檔。
 
 ## 目標
@@ -108,9 +108,25 @@
 - **假日資料正確性**：錯一天就會讓整串順延錯位，所以 Phase 0 要人工核對。
 - **舊讀寫相容**：`CalendarPage`、`App` handlers、`send-push` 都直接讀寫 `tasks`，每個 Phase 驗收都要重驗。
 
-## 待 Jim 確認
+## 已確認（Jim，2026-12-07）
 
-1. 假日要涵蓋哪些地區？建議 Phase 0 先做台灣、新加坡、日本，其餘地區用專案自訂休息日。
-2. 假日資料來源：可以接受公開資料集匯入後人工核對嗎？
-3. Phase 3 的標準範本（階段、天數、先後順序）由你提供，或先從一個已完成的專案反推？
-4. 客戶版輸出的版型有無既有格式（Logo、配色、頁首）？
+1. 假日先做台灣、新加坡、日本；其餘地區用專案自訂休息日。
+2. 假日資料可用公開資料匯入，再由 Jim 人工核對。
+3. Phase 3 的標準範本（階段、天數、先後順序）由 Jim 提供。
+4. 客戶版輸出目前沒有既有版型；設計時向 Jim 確認規格，原則是簡單易讀。
+
+## Phase 0 完成紀錄（2026-12-07）
+
+- 還原點：git tag `before-schedule-phase0`。
+- Migration：`supabase/migrations/20261207_schedule_phase0.sql`（已套用到正式資料庫）。
+  `tasks` 新增 `parent_id／kind／sort_order／pic／progress／duration_wd／start_constraint`；新表 `task_dependencies`、`work_calendars`、`project_non_working_days`（RLS 啟用、只開 `authenticated` 的「staff: full access」、`anon` 無任何權限）。
+  `kind` 允許 NULL：舊程式（行事曆頁等）新增的列不會帶這欄，讀取時 NULL 依 `type` 推導（deadline → milestone，period → task）。
+- 回填驗證：25 筆任務，原有 13 個欄位（含 `updated_at`）的逐列雜湊與套用前完全一致；17 筆 deadline → `milestone`、8 筆 period → `task`；`progress=100` 與 `completed` 一一對應；同專案內 `sort_order` 無重複。
+- 假日資料：`supabase/migrations/20261207b_seed_work_calendars.sql`，台灣 33 筆（2026 年 16、2027 年 17）、新加坡 18 筆（10、8）、日本 33 筆（17、16），共 84 筆，只存週一至週五的休息日（週末本來就不上班）。
+  來源：台灣為人事行政總處辦公日曆表（並與媒體彙整的連假資訊交叉核對）；新加坡為 MOM 公告與 Government Gazette；日本為國立天文台曆要項。
+  `verified_at` 全部留空，等 Jim 逐筆核對後填入。台灣 2026、2027 官方日曆都沒有補班日；表結構仍保留 `kind='workday'`（補班日）供日後調整放假時使用。
+- 工作日運算：`src/schedule/dates.js`（純函式）＋ `src/schedule/dates.test.js`（16 項測試，`npm test`）。
+  涵蓋：加減工作日、起日＋長度算終點、終點倒推起日、FS＋lag、專案自訂休息日覆蓋地區日曆、補班日、日曆涵蓋年份檢查，以及台灣 2026／2027 春節、新加坡 Vesak 補假、日本黃金週與銀週的實例。
+- **日曆需每年更新**：資料只涵蓋 2026–2027。`calendar.covers(date)` 對超出範圍的日期回傳 false，Phase 1 的畫面必須在排程跨到無資料年份時顯示警告，不可默默只排除週末。
+- 尚未做：`tree`／`graph` 模組（Phase 1／2 需要時再加）、RPC。
+
