@@ -155,21 +155,22 @@ const GLOBAL_CSS = `
 
   *, *::before, *::after { box-sizing: border-box; }
   body { margin: 0; color: var(--text); font-family: 'Noto Sans TC', 'Inter', sans-serif; font-weight: 300;
-    /* 整片 canvas 的漸層色暈 — 三層大範圍 radial-gradient 疊在 --bg 上面，覆蓋範圍遠大於
-       單一 viewport，不管畫面多大、捲到哪裡都看得到色暈，不是只在角落放幾個色塊。
-       background-attachment:fixed 讓色暈固定貼在視窗上，不隨頁面內容捲動位移。 */
+    background: var(--bg); }
+  /* 全站背景（四角色帶底圖 + jim mode 色暈）放在 position:fixed 的偽元素，不用 background-attachment:fixed。
+     原因：body 的 attachment:fixed 在捲動時每一幀都要重畫整片背景，再加上卡片的 backdrop-filter 要重新取樣
+     背景做模糊，快速捲動會一跳一跳；改成獨立的 fixed 圖層（translateZ(0) 升成合成層）後，捲動只搬移內容，
+     背景那層不重畫。圖層順序：底圖 --canvas-art（cover；色帶只在四個角，中央透出 --bg）、三層色暈（jim mode
+     專用，平常 transparent）。底圖由 theme.js 提供（淺色／深色各自一張）；jim mode 把它設成 none。 */
+  body::before { content:""; position:fixed; inset:0; z-index:-1; pointer-events:none;
     background:
       var(--canvas-art),
       radial-gradient(1200px 900px at 6% -8%, var(--canvas-glow-1), transparent 60%),
       radial-gradient(1100px 850px at 100% 18%, var(--canvas-glow-2), transparent 55%),
-      radial-gradient(1000px 800px at 32% 115%, var(--canvas-glow-3), transparent 55%),
-      var(--bg);
-    /* 五個圖層依序：底圖 --canvas-art（cover；色帶只在四個角，中央透出 --bg）、三層色暈（jim mode 專用，平常 transparent）、--bg。
-       底圖由 theme.js 提供（淺色／深色各自一張）；jim mode 把它設成 none。 */
-    background-size: cover, auto, auto, auto, auto;
-    background-position: center, 0 0, 0 0, 0 0, 0 0;
-    background-repeat: no-repeat, no-repeat, no-repeat, no-repeat, no-repeat;
-    background-attachment: fixed; }
+      radial-gradient(1000px 800px at 32% 115%, var(--canvas-glow-3), transparent 55%);
+    background-size: cover, auto, auto, auto;
+    background-position: center, 0 0, 0 0, 0 0;
+    background-repeat: no-repeat;
+    transform: translateZ(0); }
   ::-webkit-scrollbar { width: 5px; }
   ::-webkit-scrollbar-track { background: transparent; }
   ::-webkit-scrollbar-thumb { background: var(--border-mid); border-radius: 4px; }
