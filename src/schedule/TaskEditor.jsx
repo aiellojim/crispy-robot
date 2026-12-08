@@ -7,9 +7,11 @@ import { createPortal } from "react-dom";
 import { MODAL_SHADOW } from "../glassFx.js";
 import { KIND_LABEL, applyKind, applyDateEdit, validateForm, parentOptions } from "./taskModel.js";
 
+const FIELD_H = 38;
 const field = {
   width: "100%", background: "var(--surface)", border: "1px solid var(--border)", borderRadius: 8, color: "var(--text)",
-  padding: "8px 10px", fontSize: 13, fontFamily: "inherit", boxSizing: "border-box", outline: "none",
+  padding: "0 10px", fontSize: 13, lineHeight: "20px", fontFamily: "inherit", boxSizing: "border-box", outline: "none",
+  height: FIELD_H, // 所有單行輸入欄（文字、日期、數字、下拉）固定同高；原生 date／number 預設高度不同，不固定會參差
 };
 const label = { display: "block", fontSize: 12, color: "var(--text-mid)", marginBottom: 5 };
 const btn = {
@@ -123,7 +125,7 @@ export default function TaskEditor({
           </div>
           <div>
             <label style={label} htmlFor="te-progress">進度（{form.progress}%）</label>
-            <div style={{ display: "flex", alignItems: "center", gap: 10, height: 35 }}>
+            <div style={{ display: "flex", alignItems: "center", gap: 10, height: FIELD_H }}>
               <input id="te-progress" type="range" min={0} max={100} step={5} value={form.progress}
                 onChange={(e) => set("progress", Number(e.target.value))} style={{ flex: 1, accentColor: "var(--accent)" }}/>
               <label style={{ display: "flex", alignItems: "center", gap: 5, fontSize: 12, color: "var(--text-mid)", whiteSpace: "nowrap", cursor: "pointer" }}>
@@ -147,7 +149,7 @@ export default function TaskEditor({
         </div>
         <div style={{ marginBottom: 18 }}>
           <label style={label} htmlFor="te-desc">備註</label>
-          <textarea id="te-desc" rows={3} value={form.description} onChange={(e) => set("description", e.target.value)} style={{ ...field, resize: "vertical" }}/>
+          <textarea id="te-desc" rows={3} value={form.description} onChange={(e) => set("description", e.target.value)} style={{ ...field, height: "auto", padding: "8px 10px", resize: "vertical" }}/>
         </div>
 
         {error && <div style={{ marginBottom: 12, padding: "8px 12px", borderRadius: 8, fontSize: 12, background: "var(--red-light)", color: "var(--red)" }}>{error}</div>}

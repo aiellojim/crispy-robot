@@ -1,12 +1,13 @@
-// 專案「時程」分頁（Phase 1b：可新增／編輯／刪除／上下移；拖曳是 1c）。
+// 專案「時程」分頁（Phase 1：可新增／編輯／刪除／上下移，以及拖曳移動、調整長度）。
 // 資料來自 tasks（沿用既有欄位）＋專案基本資料的日期；工作日曆來自 work_calendars／project_non_working_days。
 // 版面約定：左側欄 sticky、右側時間軸橫向捲動；兩邊的列高來自同一份 model，所以一定對齊。
 // 效能：列與 bar 不套 backdrop-filter，毛玻璃只在最外層容器套一次（見 docs/schedule-roadmap.md「風險」）。
 import { useState, useEffect, useMemo, useRef } from "react";
-import { buildCalendar, workdaysBetween } from "./dates.js";
+import { createPortal } from "react-dom";
+import { buildCalendar, workdaysBetween, toDayNumber } from "./dates.js";
 import { normalizeTask, buildRows, statusOf, projectDateItems } from "./tree.js";
 import { ZOOMS, computeRange, dayIndex, monthSegments, weekTicks, uncoveredYears, localTodayIso } from "./layout.js";
-import { newForm, formFromTask, buildDbRow, toStateTask, nextSortOrder, moveSibling } from "./taskModel.js";
+import { newForm, formFromTask, buildDbRow, toStateTask, nextSortOrder, moveSibling, planDrag, patchOf, undoPatchOf, statePatch } from "./taskModel.js";
 import TaskEditor from "./TaskEditor.jsx";
 import { CTA_CLASS } from "../glassFx.js";
 
@@ -80,25 +81,32 @@ export default function SchedulePage({ db, projectId, region, info, tasks, glass
   // ── 項目與列模型 ──
   const items = useMemo(() => (tasks ?? []).map(normalizeTask), [tasks]);
   const taskRows = useMemo(() => buildRows(items), [items]);
+  // 拖曳中的預覽：把新日期套在項目上重新排列（階段的彙總日期也會跟著變）；範圍（range）不用它，拖曳時座標才不會跳
+  const [preview, setPreview] = useState(null); // Map id → { start, end }
+  const [dragging, setDragging] = useState(null); // { id, mode }
+  const viewRows = useMemo(
+    () => (preview ? buildRows(items.map((it) => (preview.has(it.id) ? { ...it, ...preview.get(it.id) } : it))) : taskRows),
+    [preview, items, taskRows],
+  );
   const projRows = useMemo(
     () => projectDateItems(info).map((it) => ({ item: it, depth: 0, hasChildren: false, start: it.start, end: it.end, rolled: false })),
     [info?.launchDate, info?.batch1Deadline, info?.batch2Deadline], // eslint-disable-line react-hooks/exhaustive-deps
   );
   const model = useMemo(() => {
     const m = [];
-    const withGroups = projRows.length > 0 && taskRows.length > 0;
+    const withGroups = projRows.length > 0 && viewRows.length > 0;
     if (projRows.length) { if (withGroups) m.push({ type: "group", label: "專案日期（來自專案資訊，唯讀）" }); projRows.forEach((r) => m.push({ type: "item", row: r })); }
-    if (taskRows.length) { if (withGroups) m.push({ type: "group", label: "任務" }); taskRows.forEach((r) => m.push({ type: "item", row: r })); }
+    if (viewRows.length) { if (withGroups) m.push({ type: "group", label: "任務" }); viewRows.forEach((r) => m.push({ type: "item", row: r })); }
     let y = 0;
     return m.map((x) => { const h = x.type === "group" ? GROUP_H : ROW_H; const o = { ...x, h, y }; y += h; return o; });
-  }, [projRows, taskRows]);
+  }, [projRows, viewRows]);
   const bodyH = model.length ? model[model.length - 1].y + model[model.length - 1].h : 0;
 
   const range = useMemo(() => {
     const ds = [];
-    for (const { type, row } of model) if (type === "item") ds.push(row.start, row.end);
+    for (const r of [...projRows, ...taskRows]) ds.push(r.start, r.end);
     return computeRange(ds, today);
-  }, [model, today]);
+  }, [projRows, taskRows, today]);
   const px = ZOOMS[zoom].px;
   const totalW = range.days * px;
   const todayIdx = dayIndex(range, today);
@@ -164,6 +172,116 @@ export default function SchedulePage({ db, projectId, region, info, tasks, glass
     if (bad) throw new Error(bad.error.message || "排序失敗");
   };
   const editingId = editor?.mode === "edit" ? editor.form.id : null;
+
+  // ── 拖曳 ──
+  // 滑鼠按下 → 移動超過 4px 才算拖曳（沒超過就是點一下，開編輯）→ 放開才寫入。拖曳中只更新預覽，不碰資料。
+  // 移動量是日曆天，落點依方向對齊工作日（見 taskModel.planDrag）；Esc 取消；靠近左右邊緣會自動捲動。
+  const ctx = useRef(null);
+  useEffect(() => { ctx.current = { px, range, items, rows: taskRows, calendar, tasks }; });
+  const dragRef = useRef(null);
+  const [toast, setToast] = useState(null); // { msg, tone, undo }
+  const toastTimer = useRef(null);
+  const showToast = (t) => {
+    clearTimeout(toastTimer.current);
+    setToast(t);
+    toastTimer.current = setTimeout(() => setToast(null), t.undo ? 9000 : 5000);
+  };
+  useEffect(() => () => { clearTimeout(toastTimer.current); dragRef.current?.cleanup(); }, []);
+
+  const commitDrag = async (row, mode, plan) => {
+    const c = ctx.current;
+    const byId = new Map((c.tasks ?? []).map((t) => [t.id, t]));
+    const list = plan.map((p) => ({ id: p.id, patch: patchOf(p), undo: undoPatchOf(byId.get(p.id) ?? {}, p.kind) }));
+    const apply = (which) => onTasksChange((prev) => {
+      const m = new Map(list.map((x) => [x.id, x[which]]));
+      return prev.map((t) => (m.has(t.id) ? { ...t, ...statePatch(m.get(t.id)) } : t));
+    });
+    const write = async (which, only) => (await Promise.all(
+      list.filter((_, i) => !only || only[i]).map((x) => db.from("tasks").update(x[which]).eq("id", x.id)),
+    )).map((r) => r.error);
+    apply("patch"); // 先更新畫面，寫入失敗再還原
+    const errs = await Promise.all(list.map(async (x) => (await db.from("tasks").update(x.patch).eq("id", x.id)).error));
+    const bad = errs.find(Boolean);
+    const name = row.item.name;
+    if (bad) {
+      apply("undo");
+      await write("undo", errs.map((e) => !e)); // 已成功寫入的也還原回去
+      showToast({ msg: `移動失敗：${bad.message || "寫入錯誤"}；已還原。`, tone: "error" });
+      return;
+    }
+    const verb = mode === "move" ? "移動" : "調整";
+    const extra = row.item.kind === "phase" ? `及底下 ${plan.filter((p) => p.id !== row.item.id).length} 個項目` : "";
+    showToast({
+      msg: `已${verb}「${name}」${extra}`,
+      undo: async () => {
+        apply("undo");
+        const e2 = (await write("undo")).find(Boolean);
+        showToast(e2 ? { msg: `復原失敗：${e2.message || "寫入錯誤"}`, tone: "error" } : { msg: "已復原" });
+      },
+    });
+  };
+
+  const startDragRef = useRef(null);
+  const beginDrag = (e, row, mode) => startDragRef.current?.(e, row, mode); // 事件處理用；render 時不讀 ref
+  const startDrag = (e, row, mode) => {
+    if (e.button !== 0 || dragRef.current) return;
+    const el = scrollRef.current;
+    if (!el || !ctx.current) return;
+    e.preventDefault();
+    e.stopPropagation();
+    const d = { id: row.item.id, x0: e.clientX, s0: el.scrollLeft, lastX: e.clientX, moved: false, plan: [], key: "", cleanup: null };
+    dragRef.current = d;
+    const sN = toDayNumber(row.start), eN = toDayNumber(row.end);
+    const { range: r0 } = ctx.current;
+    // 可拖的日曆天範圍：不超出顯示範圍；拖左端不能越過終點、拖右端不能越過起日
+    const lo = mode === "end" ? sN - eN : r0.startN - sN;
+    const hi = mode === "start" ? eN - sN : r0.endN - eN;
+    const recompute = () => {
+      const c = ctx.current;
+      const raw = d.lastX + el.scrollLeft - (d.x0 + d.s0);
+      if (!d.moved && Math.abs(raw) < 4) return;
+      if (!d.moved) { d.moved = true; document.body.style.cursor = mode === "move" ? "grabbing" : "ew-resize"; setDragging({ id: d.id, mode }); }
+      const delta = Math.max(lo, Math.min(hi, Math.round(raw / c.px)));
+      const plan = planDrag({ items: c.items, rows: c.rows, id: d.id, mode, delta, cal: c.calendar });
+      d.plan = plan;
+      const key = plan.map((p) => `${p.id}:${p.start}:${p.end}`).join("|");
+      if (key !== d.key) { d.key = key; setPreview(plan.length ? new Map(plan.map((p) => [p.id, { start: p.start, end: p.end }])) : null); }
+    };
+    const onMove = (ev) => { d.lastX = ev.clientX; recompute(); };
+    const tick = setInterval(() => {
+      if (!d.moved) return;
+      const rc = el.getBoundingClientRect();
+      // 只在「往那個方向拖了一段」時才自動捲動，否則項目本來就在邊緣時一按下去畫面就會亂跑
+      if (d.lastX > rc.right - 48 && d.lastX > d.x0 + 16) el.scrollLeft += 18;
+      else if (d.lastX < rc.left + LEFT_W + 48 && d.lastX < d.x0 - 16) el.scrollLeft -= 18;
+    }, 30);
+    const cleanup = () => {
+      window.removeEventListener("pointermove", onMove);
+      window.removeEventListener("pointerup", onUp);
+      window.removeEventListener("pointercancel", onCancel);
+      window.removeEventListener("keydown", onKey);
+      el.removeEventListener("scroll", recompute);
+      clearInterval(tick);
+      document.body.style.cursor = "";
+      dragRef.current = null;
+    };
+    const onUp = () => {
+      cleanup();
+      setDragging(null);
+      if (!d.moved) { openEdit(d.id); return; }
+      setPreview(null);
+      if (d.plan.length) commitDrag(row, mode, d.plan);
+    };
+    const onCancel = () => { cleanup(); setDragging(null); setPreview(null); };
+    const onKey = (ev) => { if (ev.key === "Escape") onCancel(); };
+    d.cleanup = cleanup;
+    window.addEventListener("pointermove", onMove);
+    window.addEventListener("pointerup", onUp);
+    window.addEventListener("pointercancel", onCancel);
+    window.addEventListener("keydown", onKey);
+    el.addEventListener("scroll", recompute);
+  };
+  useEffect(() => { startDragRef.current = startDrag; });
   const regionLabel = region || "";
   const warnings = [];
   if (cal.status === "error") warnings.push(`無法載入假日資料（${cal.error}），目前只排除週末。`);
@@ -290,13 +408,13 @@ export default function SchedulePage({ db, projectId, region, info, tasks, glass
     const st = it.derived ? "upcoming" : statusOf(row, today);
     const color = it.derived ? "var(--purple)" : STATUS[st].color;
     const wd = it.kind !== "milestone" ? workdaysBetween(row.start, row.end, calendar) : null;
-    const tip = `${it.name}\n${row.start}${row.end !== row.start ? ` → ${row.end}` : ""}${wd != null ? `（${wd} 個工作日）` : ""}\n${it.derived ? "專案資訊的日期" : STATUS_LABEL[st]}${!it.derived && it.progress ? ` · ${it.progress}%` : ""}`;
+    const tip = `${it.name}\n${row.start}${row.end !== row.start ? ` → ${row.end}` : ""}${wd != null ? `（${wd} 個工作日）` : ""}\n${it.derived ? "專案資訊的日期" : STATUS_LABEL[st]}${!it.derived && it.progress ? ` · ${it.progress}%` : ""}${it.derived ? "" : it.kind === "task" ? "\n拖曳移動、拖兩端調整長度、點一下編輯" : "\n拖曳移動、點一下編輯"}`;
     if (it.kind === "milestone") {
       const past = it.derived && row.start < today;
       return (
-        <div key={it.id} title={tip} onClick={it.derived ? undefined : () => openEdit(it.id)}
-          style={{ position: "absolute", left: i0 * px + px / 2 - 7, top: y + (h - 14) / 2, width: 14, height: 14,
-            boxSizing: "border-box", transform: "rotate(45deg)", border: `2px solid ${color}`, borderRadius: 2, cursor: it.derived ? "default" : "pointer",
+        <div key={it.id} title={tip} data-drag={it.derived ? undefined : `${it.id}|move`}
+          style={{ position: "absolute", left: i0 * px + px / 2 - 7, top: y + (h - 14) / 2, width: 14, height: 14, touchAction: "none",
+            boxSizing: "border-box", transform: "rotate(45deg)", border: `2px solid ${color}`, borderRadius: 2, cursor: it.derived ? "default" : "grab",
             background: it.derived ? "var(--surface)" : color, opacity: past ? 0.5 : 1, zIndex: 3 }}/>
       );
     }
@@ -304,31 +422,61 @@ export default function SchedulePage({ db, projectId, region, info, tasks, glass
     if (it.kind === "phase") {
       const c = "var(--text-mid)";
       return (
-        <div key={it.id} title={tip} onClick={() => openEdit(it.id)}
-          style={{ position: "absolute", left, top: y + h / 2 - 3, width, height: 6, background: c, opacity: 0.75, borderRadius: 2, zIndex: 3, cursor: "pointer" }}>
+        <div key={it.id} title={tip} data-drag={`${it.id}|move`}
+          style={{ position: "absolute", left, top: y + h / 2 - 3, width, height: 6, background: c, opacity: 0.75, borderRadius: 2, zIndex: 3, cursor: "grab", touchAction: "none" }}>
+          {/* 階段本身比細，加一層透明的大一點的抓取區，比較好點 */}
+          <div style={{ position: "absolute", left: 0, right: 0, top: -9, bottom: -9 }}/>
           <div style={{ position: "absolute", left: 0, top: -3, width: 2, height: 12, background: c }}/>
           <div style={{ position: "absolute", right: 0, top: -3, width: 2, height: 12, background: c }}/>
         </div>
       );
     }
     return (
-      <div key={it.id} title={tip} onClick={() => openEdit(it.id)}
-        style={{ position: "absolute", left, top: y + (h - 18) / 2, width, height: 18, boxSizing: "border-box",
-          border: `1px solid ${color}`, borderRadius: 4, overflow: "hidden", zIndex: 3, cursor: "pointer" }}>
+      <div key={it.id} title={tip} data-drag={`${it.id}|move`}
+        style={{ position: "absolute", left, top: y + (h - 18) / 2, width, height: 18, boxSizing: "border-box", touchAction: "none",
+          border: `1px solid ${color}`, borderRadius: 4, overflow: "hidden", zIndex: 3, cursor: "grab" }}>
         <div style={{ position: "absolute", inset: 0, background: color, opacity: STATUS[st].track }}/>
         <div style={{ position: "absolute", left: 0, top: 0, bottom: 0, width: `${it.progress}%`, background: color }}/>
+        <div data-drag={`${it.id}|start`} style={{ position: "absolute", left: 0, top: 0, bottom: 0, width: Math.max(3, Math.min(7, width / 3)), cursor: "ew-resize", zIndex: 2 }}/>
+        <div data-drag={`${it.id}|end`} style={{ position: "absolute", right: 0, top: 0, bottom: 0, width: Math.max(3, Math.min(7, width / 3)), cursor: "ew-resize", zIndex: 2 }}/>
       </div>
     );
   });
 
+  // 拖曳中：在項目旁邊顯示新日期與工作日數
+  let dragChip = null;
+  if (dragging && preview) {
+    const x = itemRows.find((r) => r.row.item.id === dragging.id);
+    if (x && x.row.start && x.row.end) {
+      const { row, y, h } = x;
+      const ms = row.item.kind === "milestone";
+      const wd = ms ? null : workdaysBetween(row.start, row.end, calendar);
+      const text = `${fmt(row.start)}${row.end !== row.start ? `–${fmt(row.end)}` : ""}${wd != null ? ` · ${wd} 工作日` : ""}${row.item.kind === "phase" && preview.size > 1 ? ` · 連同 ${preview.size - (preview.has(row.item.id) ? 1 : 0)} 個項目` : ""}`;
+      const left = ms ? dayIndex(range, row.end) * px + px / 2 + 16 : (dayIndex(range, row.end) + 1) * px + 8;
+      dragChip = (
+        <div style={{ position: "absolute", left, top: y + h / 2 - 11, zIndex: 6, pointerEvents: "none", whiteSpace: "nowrap", fontFamily: mono, fontSize: 11,
+          padding: "3px 8px", borderRadius: 6, background: "var(--text)", color: "var(--surface)" }}>{text}</div>
+      );
+    }
+  }
+
+  // 拖曳用事件委派：bar 只標 data-drag="id|mode"，由外層統一處理（handle 在 bar 裡面，closest 會先找到 handle）
+  const onBodyDown = (e) => {
+    const t = e.target.closest?.("[data-drag]");
+    if (!t) return;
+    const [id, mode] = t.dataset.drag.split("|");
+    const r = itemRows.find((x) => x.row.item.id === id);
+    if (r) beginDrag(e, r.row, mode);
+  };
   const body = (
-    <div style={{ position: "relative", height: bodyH }}>
+    <div onPointerDown={onBodyDown} style={{ position: "relative", height: bodyH }}>
       {shade}
       {model.map((x, i) => (
         <div key={i} style={{ position: "absolute", left: 0, right: 0, top: x.y, height: x.h, boxSizing: "border-box",
           borderBottom: "1px solid var(--border)", background: x.type === "group" ? "var(--surface-raised)" : "transparent", opacity: x.type === "group" ? 0.7 : 1 }}/>
       ))}
       {bars}
+      {dragChip}
       <div style={{ position: "absolute", left: todayIdx * px + px / 2 - 1, top: 0, bottom: 0, width: 2, background: "var(--red)", opacity: 0.75,
         pointerEvents: "none", zIndex: 4 }}/>
     </div>
@@ -346,7 +494,7 @@ export default function SchedulePage({ db, projectId, region, info, tasks, glass
         <div>
           <h2 style={{ fontSize: 20, fontWeight: 500, color: "var(--text)", margin: "0 0 4px" }}>時程</h2>
           <p style={{ fontSize: 13, color: "var(--text-canvas)", margin: 0 }}>
-            點一下項目可編輯；資料與「任務紀錄」相同，專案資訊的日期為唯讀
+            點一下編輯，拖曳移動、拖兩端調整長度；資料與「任務紀錄」相同，專案資訊的日期為唯讀
             {regionLabel && <span> · 工作日曆：{regionLabel}</span>}
           </p>
         </div>
@@ -404,6 +552,18 @@ export default function SchedulePage({ db, projectId, region, info, tasks, glass
           {showShade && legendItem(<span style={{ width: 14, height: 10, background: "var(--text)", opacity: 0.1, display: "inline-block", borderRadius: 2 }}/>, "週末／假日")}
           {legendItem(<span style={{ width: 2, height: 12, background: "var(--red)", display: "inline-block" }}/>, "今天")}
         </div>
+      )}
+      {toast && createPortal(
+        <div role="status" style={{ position: "fixed", left: "50%", bottom: 28, transform: "translateX(-50%)", zIndex: 20500, display: "flex", alignItems: "center", gap: 14,
+          padding: "10px 16px", borderRadius: 10, fontSize: 13, background: toast.tone === "error" ? "var(--red)" : "var(--text)", color: toast.tone === "error" ? "#fff" : "var(--surface)",
+          boxShadow: "0 8px 28px rgba(0,0,0,0.28)", maxWidth: "calc(100vw - 32px)" }}>
+          <span>{toast.msg}</span>
+          {toast.undo && (
+            <button onClick={() => { const u = toast.undo; setToast(null); u(); }}
+              style={{ background: "none", border: "1px solid currentColor", color: "inherit", borderRadius: 6, padding: "3px 10px", fontSize: 12, cursor: "pointer", fontFamily: "inherit" }}>復原</button>
+          )}
+        </div>,
+        document.body,
       )}
       {editor && (
         <TaskEditor key={editor.form.id || "new"} mode={editor.mode} initial={editor.form} items={items} cal={calendar} useEsc={useEsc}

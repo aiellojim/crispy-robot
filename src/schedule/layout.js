@@ -28,8 +28,8 @@ export function computeRange(dates, todayIso) {
   if (ns.length === 0) {
     lo = t - 7; hi = t + 49;
   } else {
-    lo = Math.min(t, ...ns) - 3;
-    hi = Math.max(t, ...ns) + 10;
+    lo = Math.min(t, ...ns) - 7;
+    hi = Math.max(t, ...ns) + 28;
   }
   lo -= (dow(lo) + 6) % 7; // 往前到週一
   hi += (7 - dow(hi)) % 7; // 往後到週日

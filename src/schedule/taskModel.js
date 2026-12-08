@@ -1,6 +1,8 @@
 // 時程項目的編輯模型（純函式）：表單 ⇄ tasks 資料列、日期互動、排序、層級選項。
 // 日期規則：任務／階段的起日、終點一定落在工作日；長度以工作日計（含起訖日）。里程碑只有一個日期。
-import { snapForward, snapBackward, endFromStart, durationFromRange } from './dates.js';
+import {
+  snapForward, snapBackward, endFromStart, durationFromRange, addWorkdays, workdaysBetween, toDayNumber, fromDayNumber,
+} from './dates.js';
 import { normalizeTask, buildRows } from './tree.js';
 
 export const KIND_LABEL = { task: '任務', milestone: '里程碑', phase: '階段' };
@@ -190,4 +192,108 @@ export function moveSibling(items, id, dir) {
   return order
     .map((oid, i) => ({ id: oid, sort_order: (i + 1) * 10 }))
     .filter((u) => byId.get(u.id).sortOrder !== u.sort_order);
+}
+
+// ─── 拖曳 ────────────────────────────────────────────────────────────
+// 拖曳的移動量是「日曆天」（滑鼠移了幾格），落點再依拖曳方向對齊到工作日：
+// 往後拖 → 對齊到之後最近的工作日；往前拖 → 之前最近的工作日。
+// 任務／里程碑移動時，長度（工作日數）不變；階段移動時，底下所有有日期的項目平移相同的「工作日數」。
+
+const addDays = (iso, n) => fromDayNumber(toDayNumber(iso) + n);
+
+function wdShift(from, to, cal) {
+  if (to === from) return 0;
+  return to > from ? workdaysBetween(from, to, cal) - 1 : -(workdaysBetween(to, from, cal) - 1);
+}
+
+/**
+ * 計算拖曳後各項目的新日期。
+ * @param {object} a
+ * @param {Array}  a.items   normalizeTask 後的項目
+ * @param {Array}  a.rows    buildRows(items) 的結果（要用它的彙總日期，階段才有起訖）
+ * @param {string} a.id      被拖的項目
+ * @param {'move'|'start'|'end'} a.mode  整條移動／拖左端／拖右端（階段與里程碑只有 move）
+ * @param {number} a.delta   移動的日曆天數（可為負）
+ * @param {object} a.cal     buildCalendar 的結果
+ * @returns {Array<{id, kind, start, end, duration}>} 要變動的項目；沒有變動回傳 []
+ *   階段本身只有自己有日期（非彙總）時才會出現在結果裡。
+ */
+export function planDrag({ items, rows, id, mode, delta, cal }) {
+  if (!delta) return [];
+  const row = rows.find((r) => r.item.id === id);
+  if (!row || !row.start || !row.end) return [];
+  const it = row.item;
+  const dir = delta > 0 ? 1 : -1;
+  const snap = (iso) => (dir > 0 ? snapForward(iso, cal) : snapBackward(iso, cal));
+
+  const asTask = (r2, start, end, duration) => ({ id: r2.item.id, kind: r2.item.kind, start, end, duration });
+  const movedTask = (r2, shift) => {
+    const dur = Math.max(1, durationFromRange(r2.item.start, r2.item.end, cal));
+    const s = addWorkdays(r2.item.start, shift, cal);
+    return asTask(r2, s, endFromStart(s, dur, cal).end, dur);
+  };
+  const keep = (entries) => entries.filter((e) => {
+    const r2 = rows.find((r) => r.item.id === e.id);
+    return !(r2.item.start === e.start && r2.item.end === e.end);
+  });
+
+  if (it.kind === 'milestone') {
+    const d = snap(addDays(row.start, delta));
+    return keep([{ id, kind: 'milestone', start: d, end: d, duration: null }]);
+  }
+
+  if (it.kind === 'phase') {
+    const newStart = snap(addDays(row.start, delta));
+    const shift = wdShift(row.start, newStart, cal);
+    if (shift === 0) return [];
+    const desc = descendantIds(items, id);
+    const out = [];
+    for (const r2 of rows) {
+      if (r2.item.id !== id && !desc.has(r2.item.id)) continue;
+      if (!r2.item.start || !r2.item.end) continue; // 彙總階段沒有自己的日期
+      if (r2.item.kind === 'milestone') {
+        const d = addWorkdays(r2.item.start, shift, cal);
+        out.push({ id: r2.item.id, kind: 'milestone', start: d, end: d, duration: null });
+      } else out.push(movedTask(r2, shift));
+    }
+    return keep(out);
+  }
+
+  // 任務
+  const dur = Math.max(1, durationFromRange(row.start, row.end, cal));
+  if (mode === 'start') {
+    let s = snap(addDays(row.start, delta));
+    const lastWd = snapBackward(row.end, cal);
+    if (s > lastWd) s = lastWd;
+    return keep([asTask(row, s, row.end, durationFromRange(s, row.end, cal))]);
+  }
+  if (mode === 'end') {
+    let e = snap(addDays(row.end, delta));
+    const firstWd = snapForward(row.start, cal);
+    if (e < firstWd) e = firstWd;
+    return keep([asTask(row, row.start, e, durationFromRange(row.start, e, cal))]);
+  }
+  const s = snap(addDays(row.start, delta));
+  return keep([asTask(row, s, endFromStart(s, dur, cal).end, dur)]);
+}
+
+/** 拖曳結果 → tasks 資料列要更新的欄位（日期仍放舊欄位）。 */
+export function patchOf(entry) {
+  return entry.kind === 'milestone'
+    ? { deadline: entry.start }
+    : { period_start: entry.start, period_end: entry.end, duration_wd: entry.duration };
+}
+
+/** 目前 tasks 狀態裡某一列的「還原用」欄位（拖曳前的值）。 */
+export function undoPatchOf(t, kind) {
+  return kind === 'milestone'
+    ? { deadline: t.deadline || null }
+    : { period_start: t.period_start || null, period_end: t.period_end || null, duration_wd: t.duration_wd ?? null };
+}
+
+/** 資料列欄位 → 畫面狀態格式（日期空值用空字串，與 App 載入一致）。 */
+export function statePatch(p) {
+  const o = { ...p };
+  for (const k of ['deadline', 'period_start', 'period_end']) if (k in o) o[k] = o[k] || '';
+  return o;
 }

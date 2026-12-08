@@ -1,10 +1,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { buildCalendar } from './dates.js';
-import { normalizeTask } from './tree.js';
+import { normalizeTask, buildRows } from './tree.js';
 import {
   newForm, formFromTask, applyKind, applyDateEdit, validateForm, buildDbRow, toStateTask,
-  descendantIds, parentOptions, nextSortOrder, moveSibling,
+  descendantIds, parentOptions, nextSortOrder, moveSibling, planDrag, patchOf, undoPatchOf, statePatch,
 } from './taskModel.js';
 
 const H = (...days) => days.map((day) => ({ day, kind: 'holiday' }));
@@ -127,4 +127,82 @@ test('moveSibling：同層交換、整層重新編號、邊界不動、不影響
   assert.deepEqual(moveSibling(items, 'k', 1), []);
   const ties = [item({ id: 'a', sort_order: 0 }), item({ id: 'b', sort_order: 0 }), item({ id: 'c', sort_order: 0 })];
   assert.deepEqual(moveSibling(ties, 'c', -1), [{ id: 'a', sort_order: 10 }, { id: 'c', sort_order: 20 }, { id: 'b', sort_order: 30 }]);
+});
+
+// ─── 拖曳 ───
+const drag = (items, id, mode, delta) => planDrag({ items, rows: buildRows(items), id, mode, delta, cal: CAL });
+const T1 = () => [item({ id: 't', period_start: '2026-12-14', period_end: '2026-12-16' })]; // 週一～週三，3 個工作日
+const brief = (r) => r.map((e) => [e.id, e.start, e.end, e.duration]);
+
+test('planDrag 移動任務：長度不變，落在週末依方向對齊', () => {
+  assert.deepEqual(brief(drag(T1(), 't', 'move', 1)), [['t', '2026-12-15', '2026-12-17', 3]]);
+  assert.deepEqual(brief(drag(T1(), 't', 'move', 5)), [['t', '2026-12-21', '2026-12-23', 3]]); // 12/19 週六 → 往後 12/21
+  assert.deepEqual(brief(drag(T1(), 't', 'move', -1)), [['t', '2026-12-11', '2026-12-15', 3]]); // 12/13 週日 → 往前 12/11
+  assert.deepEqual(drag(T1(), 't', 'move', 0), []);
+});
+
+test('planDrag 移動任務：跨假日時長度仍是同樣的工作日數', () => {
+  const items = [item({ id: 't', period_start: '2026-12-22', period_end: '2026-12-24' })];
+  assert.deepEqual(brief(drag(items, 't', 'move', 1)), [['t', '2026-12-23', '2026-12-28', 3]]); // 12/23、12/24、(12/25 假日、週末)、12/28
+});
+
+test('planDrag 調整右端：重算長度；不能早於起日', () => {
+  assert.deepEqual(brief(drag(T1(), 't', 'end', 1)), [['t', '2026-12-14', '2026-12-17', 4]]);
+  assert.deepEqual(brief(drag(T1(), 't', 'end', 3)), [['t', '2026-12-14', '2026-12-21', 6]]); // 12/19 週六 → 12/21
+  assert.deepEqual(brief(drag(T1(), 't', 'end', -3)), [['t', '2026-12-14', '2026-12-14', 1]]); // 夾在起日
+  assert.deepEqual(brief(drag(T1(), 't', 'end', -1)), [['t', '2026-12-14', '2026-12-15', 2]]);
+});
+
+test('planDrag 調整左端：終點不動；不能晚於終點', () => {
+  assert.deepEqual(brief(drag(T1(), 't', 'start', 1)), [['t', '2026-12-15', '2026-12-16', 2]]);
+  assert.deepEqual(brief(drag(T1(), 't', 'start', -3)), [['t', '2026-12-11', '2026-12-16', 4]]); // 12/11 週五
+  assert.deepEqual(brief(drag(T1(), 't', 'start', 10)), [['t', '2026-12-16', '2026-12-16', 1]]); // 夾在終點
+});
+
+test('planDrag 里程碑', () => {
+  const items = [item({ id: 'm', type: 'deadline', deadline: '2026-12-10' })];
+  assert.deepEqual(brief(drag(items, 'm', 'move', 1)), [['m', '2026-12-11', '2026-12-11', null]]);
+  assert.deepEqual(brief(drag(items, 'm', 'move', 2)), [['m', '2026-12-14', '2026-12-14', null]]); // 週六 → 週一
+  assert.deepEqual(brief(drag(items, 'm', 'move', -2)), [['m', '2026-12-08', '2026-12-08', null]]);
+});
+
+test('planDrag 階段：底下有日期的項目一起平移相同的工作日數；彙總階段本身不寫入', () => {
+  const items = [
+    item({ id: 'p', kind: 'phase', sort_order: 1 }),
+    item({ id: 'c1', parent_id: 'p', period_start: '2026-12-14', period_end: '2026-12-16', sort_order: 1 }),
+    item({ id: 'c2', parent_id: 'p', period_start: '2026-12-21', period_end: '2026-12-24', sort_order: 2 }),
+    item({ id: 'm', parent_id: 'p', type: 'deadline', deadline: '2026-12-28', sort_order: 3 }),
+    item({ id: 'x', sort_order: 2, period_start: '2026-12-14', period_end: '2026-12-15' }),
+    item({ id: 'u', parent_id: 'p', sort_order: 4 }), // 沒日期
+  ];
+  const r = drag(items, 'p', 'move', 7); // 階段起點 12/14 → 12/21，平移 5 個工作日
+  assert.deepEqual(brief(r), [
+    ['c1', '2026-12-21', '2026-12-23', 3],
+    ['c2', '2026-12-29', '2027-01-01', 4],
+    ['m', '2027-01-04', '2027-01-04', null],
+  ]);
+  const back = drag(items, 'p', 'move', -7); // 往前：12/7，平移 -5
+  assert.equal(back.find((e) => e.id === 'c1').start, '2026-12-07');
+  assert.ok(!r.find((e) => e.id === 'p') && !r.find((e) => e.id === 'x') && !r.find((e) => e.id === 'u'));
+});
+
+test('planDrag 階段自己有日期時，自己也跟著移動', () => {
+  const items = [
+    item({ id: 'p', kind: 'phase', period_start: '2026-12-14', period_end: '2026-12-18' }),
+    item({ id: 'c', parent_id: 'p', period_start: '2026-12-15', period_end: '2026-12-16' }),
+  ];
+  assert.deepEqual(brief(drag(items, 'p', 'move', 7)).map((e) => e[0]).sort(), ['c', 'p']);
+});
+
+test('planDrag 無日期或找不到：不動', () => {
+  assert.deepEqual(drag([item({ id: 'u' })], 'u', 'move', 3), []);
+  assert.deepEqual(drag(T1(), 'nope', 'move', 3), []);
+});
+
+test('patchOf／undoPatchOf／statePatch', () => {
+  assert.deepEqual(patchOf({ kind: 'milestone', start: '2026-12-10', end: '2026-12-10', duration: null }), { deadline: '2026-12-10' });
+  assert.deepEqual(patchOf({ kind: 'task', start: '2026-12-14', end: '2026-12-16', duration: 3 }), { period_start: '2026-12-14', period_end: '2026-12-16', duration_wd: 3 });
+  assert.deepEqual(undoPatchOf({ period_start: '', period_end: '', duration_wd: undefined }, 'task'), { period_start: null, period_end: null, duration_wd: null });
+  assert.deepEqual(undoPatchOf({ deadline: '2026-12-10' }, 'milestone'), { deadline: '2026-12-10' });
+  assert.deepEqual(statePatch({ period_start: null, period_end: '2026-12-16', duration_wd: null }), { period_start: '', period_end: '2026-12-16', duration_wd: null });
 });
