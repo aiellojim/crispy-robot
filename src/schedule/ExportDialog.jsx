@@ -14,7 +14,7 @@ const primary = { ...btn, background: "var(--accent)", color: "var(--on-accent)"
 export default function ExportDialog({ hotelName, items, cal, today, onClose, useEsc }) {
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState("");
-  const title = `${(hotelName || "").trim() || "（未命名）"} project timeline`;
+  const title = `${(hotelName || "").trim() || "（未命名）"} Project Timeline`;
   useEsc(() => { if (!busy) onClose(); }, true);
 
   const result = useMemo(() => buildExport({ title, items, cal, generatedOn: today }), [title, items, cal, today]);

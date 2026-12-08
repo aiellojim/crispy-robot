@@ -13,7 +13,7 @@ const sample = () => [
   mk({ id: 'm', name: '正式上線', type: 'deadline', deadline: '2027-01-15', is_internal: false, sort_order: 2 }),
   mk({ id: 'u', name: '尚未排程項目', is_internal: false, sort_order: 3 }),
 ];
-const run = (items, extra = {}) => buildExport({ title: '台北花園大酒店 project timeline', items, cal: CAL, generatedOn: '2026-12-08', ...extra });
+const run = (items, extra = {}) => buildExport({ title: '台北花園大酒店 Project Timeline', items, cal: CAL, generatedOn: '2026-12-08', ...extra });
 
 test('selectCustomerItems：只留客戶可見；內部階段有可見後代時當標題且日期清掉', () => {
   const sel = selectCustomerItems(sample());
@@ -39,7 +39,7 @@ test('buildExport：不外露內部名稱與備註；標題與日期範圍在裡
   const svg = r.pages[0];
   assert.ok(svg.startsWith('<svg') && svg.trim().endsWith('</svg>'));
   assert.ok(svg.includes(`width="${PAGE.w}"`) && svg.includes(`height="${PAGE.h}"`));
-  assert.ok(svg.includes('台北花園大酒店 project timeline'));
+  assert.ok(svg.includes('台北花園大酒店 Project Timeline'));
   assert.ok(svg.includes('2026-12-21 – 2027-01-15'));
   assert.ok(!svg.includes('SECRET') && !svg.includes('2026-12-08')); // 內部階段的假日期也不能出現
   assert.ok(svg.includes('機台安裝') && svg.includes('正式上線') && svg.includes('現場部署'));
@@ -65,7 +65,7 @@ test('buildExport：列太多會分頁，各頁都有表頭與標題，列數平
   const r = run(items);
   assert.equal(r.rowCount, 70); assert.ok(r.pageCount >= 3);
   r.pages.forEach((svg, i) => {
-    assert.ok(svg.includes('project timeline') && svg.includes('>Item<') && svg.includes(`Page ${i + 1} / ${r.pageCount}`));
+    assert.ok(svg.includes('Project Timeline') && svg.includes('>Item<') && svg.includes(`Page ${i + 1} / ${r.pageCount}`));
   });
   const rows = r.pages.map((svg) => (svg.match(/任務 \d+/g) || []).length);
   assert.ok(Math.max(...rows) - Math.min(...rows) <= 1, `uneven: ${rows}`);

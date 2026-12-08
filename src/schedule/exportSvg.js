@@ -108,7 +108,7 @@ function dateRange(rows) {
 
 /**
  * @param {object} a
- * @param {string} a.title        表頭，例如 "台北花園大酒店 project timeline"
+ * @param {string} a.title        表頭，例如 "台北花園大酒店 Project Timeline"
  * @param {Array}  a.items        normalizeTask 後的全部項目（內含內部項目，這裡會過濾）
  * @param {object} a.cal          buildCalendar 的結果（非工作日淡化用）
  * @param {string} a.generatedOn  產生日 YYYY-MM-DD
