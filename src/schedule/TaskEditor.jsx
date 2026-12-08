@@ -28,6 +28,7 @@ export default function TaskEditor({
   const [form, setForm] = useState(initial);
   // 前置任務：lag 以字串存（輸入「-」「」等中間狀態），存檔時才轉成整數
   const depsOk = depsStatus === "ready";
+  const [addHover, setAddHover] = useState(false);
   const [preds, setPreds] = useState(() =>
     deps.filter((d) => d.succ === initial.id).map((d) => ({ pred: d.pred, lag: String(d.lag) })));
   const [notice, setNotice] = useState("");
@@ -168,8 +169,13 @@ export default function TaskEditor({
                     </div>
                   );
                 })}
+                {/* 次級動作：跟欄位同寬同高（FIELD_H）的虛線列，看起來像「下一個空位」；hover 才換成 accent 色 */}
                 <button type="button" onClick={() => setPreds((ps) => [...ps, { pred: "", lag: "0" }])}
-                  style={{ ...btn, padding: "5px 12px", fontSize: 12 }}>＋ 加入前置任務</button>
+                  onMouseEnter={() => setAddHover(true)} onMouseLeave={() => setAddHover(false)}
+                  onFocus={() => setAddHover(true)} onBlur={() => setAddHover(false)}
+                  style={{ width: "100%", height: FIELD_H, boxSizing: "border-box", background: "transparent", cursor: "pointer",
+                    border: `1px dashed ${addHover ? "var(--accent)" : "var(--border)"}`, borderRadius: 8,
+                    color: addHover ? "var(--accent-text)" : "var(--text-subtle)", fontFamily: "inherit", fontSize: 13 }}>＋ 加入前置任務</button>
               </>
             )}
             {depsOk && earliest && (
