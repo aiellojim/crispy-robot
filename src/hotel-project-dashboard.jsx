@@ -3,6 +3,7 @@ import { createPortal } from "react-dom";
 import { createClient } from "@supabase/supabase-js";
 import OrganicLoader from "./OrganicLoader.jsx";
 import SchedulePage from "./schedule/SchedulePage.jsx";
+import { useIme } from "./ime.js";
 import { LIGHT_TOKENS, DARK_TOKENS } from "./theme.js";
 import { GLASS_BG, GLASS_BG_HOVER, RIM, RIM_HOVER, CTA_CLASS, tint, glassTint, PANEL_SHADOW, MODAL_SHADOW } from "./glassFx.js";
 
@@ -2868,7 +2869,7 @@ const AiPanel = ({ projects, allTasks, userName, onClose, onOpenProject }) => {
   const [busy,   setBusy]   = useState(false);
   const bottomRef = useRef(null);
   const inputRef    = useRef(null);
-  const composingRef = useRef(false);
+  const ime = useIme();
   const andersonRef = useRef({ step: 0, at: 0 }); // 🥚🥚 wake up, mr. anderson combo 進度
 
   // 輸入內容變動（含送出後清空）就重算高度：先設 auto 才能量到縮小後的 scrollHeight。
@@ -3048,7 +3049,7 @@ const AiPanel = ({ projects, allTasks, userName, onClose, onOpenProject }) => {
   const send = () => sendText(input);
 
   const handleKey = (e) => {
-    if (e.key === "Enter" && !e.shiftKey && !composingRef.current) { e.preventDefault(); send(); }
+    if (e.key === "Enter" && !e.shiftKey && !ime.isComposingKey(e)) { e.preventDefault(); send(); }
   };
 
   return (
@@ -3148,8 +3149,7 @@ const AiPanel = ({ projects, allTasks, userName, onClose, onOpenProject }) => {
             onFocusCapture={e=>e.currentTarget.style.borderColor="var(--accent)"}
             onBlurCapture={e=>e.currentTarget.style.borderColor="var(--border)"}>
             <textarea ref={inputRef} value={input} onChange={e=>setInput(e.target.value)}
-              onCompositionStart={()=>{ composingRef.current = true; }}
-              onCompositionEnd={()=>{ composingRef.current = false; }}
+              {...ime.props}
               onKeyDown={handleKey} placeholder="輸入問題，Enter 送出…" rows={1}
               disabled={!GEMINI_API_KEY}
               style={{ display:"block", width:"100%", border:"none", background:"transparent",
@@ -3180,6 +3180,7 @@ const CustomerAccessPanel = ({ hotelId, session, onClose }) => {
   useEscClose(onClose);
   const [emails,   setEmails]   = useState([]);
   const [newEmail, setNewEmail] = useState("");
+  const ime = useIme();
   const [loading,  setLoading]  = useState(false);
   const [adding,   setAdding]   = useState(false);
   const [removing, setRemoving] = useState(null); // email being removed
@@ -3306,7 +3307,7 @@ const CustomerAccessPanel = ({ hotelId, session, onClose }) => {
           <div style={{ display:"flex", gap:8 }}>
             <input type="email" value={newEmail}
               onChange={e=>{ setNewEmail(e.target.value); setError(""); }}
-              onKeyDown={e=>e.key==="Enter" && handleAdd()}
+              {...ime.props} onKeyDown={e=>e.key==="Enter" && !ime.isComposingKey(e) && handleAdd()}
               placeholder="client@hotel.com"
               style={{ flex:1, minWidth:0, border:"1.5px solid var(--border)", borderRadius:8,
                 padding:"9px 12px", fontSize:13, background:"var(--surface)",
@@ -5362,6 +5363,7 @@ const ProjectDetail = ({ project, isNew, onUpdate, onBack, onDelete, allPics, se
 
 // ─── LoginPage ────────────────────────────────────────────────
 const LoginPage = ({ theme, setTheme }) => {
+  const ime = useIme();
   const [email,   setEmail]   = useState("");
   const [sent,    setSent]    = useState(false);
   const [loading, setLoading] = useState(false);
@@ -5404,7 +5406,7 @@ const LoginPage = ({ theme, setTheme }) => {
           <input type="email" value={email} onChange={e=>setEmail(e.target.value)}
             placeholder="your@aiello.ai"
             style={{ ...baseInput, marginBottom:12, textAlign:"center" }}
-            onKeyDown={e=>e.key==="Enter"&&!e.nativeEvent.isComposing&&send()}
+            {...ime.props} onKeyDown={e=>e.key==="Enter"&&!ime.isComposingKey(e)&&send()}
             onFocus={e=>(e.target.style.borderColor="var(--accent)")}
             onBlur={e=>(e.target.style.borderColor="var(--border)")}/>
           {err && <div style={{ fontSize:12, color:"var(--red)", marginBottom:8 }}>{err}</div>}
@@ -5546,8 +5548,7 @@ const CommandPalette = ({ projects, meName, onOpenProject, onGoPage, onClose }) 
   const [sel, setSel] = useState(0);
   const inputRef = useRef(null);
   const listRef  = useRef(null);
-  const composingRef = useRef(false);
-  const cmdkCompEnd = useRef(0); // 最近一次組字結束的時間：Safari 的 compositionend 先於「確認選字的 Enter」的 keydown
+  const ime = useIme();
   // preventScroll：避免瀏覽器為了「讓 input 可見」去捲動底下的頁面（Safari 對 fixed 浮層內元素會這樣）。
   const y0 = useRef(typeof window !== "undefined" ? window.scrollY : 0);
   const leavingRef = useRef(false); // 選了專案／頁面要換頁，關閉時不還原捲動位置
@@ -5594,7 +5595,7 @@ const CommandPalette = ({ projects, meName, onOpenProject, onGoPage, onClose }) 
     if (it.kind === "project") onOpenProject(it.id); else onGoPage(it.id);
   };
   const onKey = (e) => {
-    if (composingRef.current || e.nativeEvent?.isComposing || e.keyCode === 229 || Date.now() - cmdkCompEnd.current < 80) return;
+    if (ime.isComposingKey(e)) return;
     if (e.key === "ArrowDown") { e.preventDefault(); setSel(i => Math.min(i+1, items.length-1)); }
     else if (e.key === "ArrowUp") { e.preventDefault(); setSel(i => Math.max(i-1, 0)); }
     else if (e.key === "Enter") { e.preventDefault(); choose(items[sel]); }
@@ -5610,7 +5611,7 @@ const CommandPalette = ({ projects, meName, onOpenProject, onGoPage, onClose }) 
         <div style={{ display:"flex", alignItems:"center", gap:10, padding:"12px 16px", borderBottom:"1px solid var(--border)" }}>
           <Ico name="search" size={16} color="var(--text-subtle)"/>
           <input ref={inputRef} value={q} onChange={e=>{ setQ(e.target.value); setSel(0); }} onKeyDown={onKey}
-            onCompositionStart={()=>{ composingRef.current = true; }} onCompositionEnd={()=>{ composingRef.current = false; cmdkCompEnd.current = Date.now(); }}
+            {...ime.props}
             placeholder="搜尋飯店名稱、Hotel ID、PIC、地區、產品…" aria-label="搜尋專案"
             style={{ flex:1, minWidth:0, border:"none", outline:"none", background:"transparent", color:"var(--text)",
               fontSize:14, fontFamily:"inherit" }}/>
