@@ -9,6 +9,7 @@ import { normalizeTask, buildRows, statusOf, projectDateItems } from "./tree.js"
 import { ZOOMS, computeRange, dayIndex, monthSegments, weekTicks, uncoveredYears, localTodayIso } from "./layout.js";
 import { newForm, formFromTask, buildDbRow, toStateTask, nextSortOrder, moveSibling, planDrag, patchOf, undoPatchOf, statePatch } from "./taskModel.js";
 import TaskEditor from "./TaskEditor.jsx";
+import ExportDialog from "./ExportDialog.jsx";
 import { CTA_CLASS } from "../glassFx.js";
 
 const ROW_H = 38;
@@ -36,6 +37,7 @@ export default function SchedulePage({ db, projectId, region, info, tasks, glass
   const [zoom, setZoom] = useState("week");
   const [editor, setEditor] = useState(null); // { mode: "new" | "edit", form }
   const [hoverId, setHoverId] = useState(null);
+  const [exporting, setExporting] = useState(false);
   const calKey = `${region || ""}|${projectId}`;
   const [calState, setCalState] = useState({ key: "", status: "loading", regionRows: [], projectRows: [], error: "" });
   // 換專案／地區時，舊的結果對不上 key，就視為載入中（不在 effect 內同步 setState）
@@ -499,6 +501,9 @@ export default function SchedulePage({ db, projectId, region, info, tasks, glass
           </p>
         </div>
         <div style={{ display: "flex", gap: 10, alignItems: "center" }}>
+        <button onClick={() => setExporting(true)} disabled={cal.status === "loading" || !hasItems}
+          style={{ background: "var(--surface)", color: "var(--text-mid)", border: "1px solid var(--border)", borderRadius: 8, padding: "8px 16px", fontSize: 13,
+            cursor: cal.status === "loading" || !hasItems ? "default" : "pointer", opacity: cal.status === "loading" || !hasItems ? 0.5 : 1, fontFamily: "inherit" }}>匯出</button>
         <button onClick={openNew} className={CTA_CLASS} disabled={cal.status === "loading"}
           style={{ background: "var(--accent)", color: "var(--on-accent)", borderRadius: 8, padding: "8px 16px", fontSize: 13, fontWeight: 500,
             cursor: "pointer", fontFamily: "inherit", border: "none" }}>＋ 新增項目</button>
@@ -567,6 +572,9 @@ export default function SchedulePage({ db, projectId, region, info, tasks, glass
           )}
         </div>,
         document.body,
+      )}
+      {exporting && (
+        <ExportDialog hotelName={info?.name} items={items} cal={calendar} today={today} useEsc={useEsc} onClose={() => setExporting(false)}/>
       )}
       {editor && (
         <TaskEditor key={editor.form.id || "new"} mode={editor.mode} initial={editor.form} items={items} cal={calendar} useEsc={useEsc}
