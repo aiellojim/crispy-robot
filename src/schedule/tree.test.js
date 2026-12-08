@@ -66,8 +66,9 @@ test('buildRows：phase 沒日期時由後代彙總', () => {
   ]);
   assert.deepEqual([rows[0].start, rows[0].end, rows[0].rolled], ['2026-12-01', '2026-12-08', true]);
   const own = buildRows([mk({ id: 'p', kind: 'phase', period_start: '2026-11-01', period_end: '2026-11-02' }), mk({ id: 'a', parent_id: 'p', period_start: '2026-12-03', period_end: '2026-12-08' })]);
-  assert.equal(own[0].rolled, false);
-  assert.equal(own[0].start, '2026-11-01');
+  // 階段自己有存日期時，底下有日期仍以底下為準（見下一個測試）
+  assert.equal(own[0].rolled, true);
+  assert.equal(own[0].start, '2026-12-03');
 });
 
 test('buildRows：parent 不存在或自己指自己，當最上層；循環不漏也不無窮迴圈', () => {
@@ -95,4 +96,30 @@ test('projectDateItems：只列有填的日期，依日期排序，標成唯讀'
   assert.ok(items.every((i) => i.derived && i.kind === 'milestone'));
   assert.deepEqual(projectDateItems({}), []);
   assert.deepEqual(projectDateItems(undefined), []);
+});
+
+test('buildRows 階段底下有日期時以底下為準，忽略階段自己存的日期（舊資料、新增時預設填的 1 天）', () => {
+  const items = [
+    { id: 'p', kind: 'phase', name: 'P', start: '2026-12-08', end: '2026-12-08', sortOrder: 1 },
+    { id: 'c1', kind: 'task', name: 'c1', parentId: 'p', start: '2026-12-14', end: '2026-12-16', sortOrder: 1 },
+    { id: 'c2', kind: 'milestone', name: 'c2', parentId: 'p', start: '2026-12-30', end: '2026-12-30', sortOrder: 2 },
+  ];
+  const [p] = buildRows(items);
+  assert.equal(p.start, '2026-12-14');
+  assert.equal(p.end, '2026-12-30');
+  assert.equal(p.rolled, true);
+});
+
+test('buildRows 階段底下沒有任何日期時，用階段自己的日期；巢狀階段逐層彙總', () => {
+  const own = buildRows([
+    { id: 'p', kind: 'phase', name: 'P', start: '2026-12-08', end: '2026-12-10', sortOrder: 1 },
+    { id: 'u', kind: 'task', name: 'u', parentId: 'p', start: null, end: null, sortOrder: 1 },
+  ]);
+  assert.deepEqual([own[0].start, own[0].end, own[0].rolled], ['2026-12-08', '2026-12-10', false]);
+  const nested = buildRows([
+    { id: 'a', kind: 'phase', name: 'A', start: '2026-12-01', end: '2026-12-01', sortOrder: 1 },
+    { id: 'b', kind: 'phase', name: 'B', parentId: 'a', start: '2026-12-02', end: '2026-12-02', sortOrder: 1 },
+    { id: 'c', kind: 'task', name: 'c', parentId: 'b', start: '2026-12-14', end: '2026-12-15', sortOrder: 1 },
+  ]);
+  assert.deepEqual([nested[0].start, nested[0].end, nested[1].start, nested[1].end], ['2026-12-14', '2026-12-15', '2026-12-14', '2026-12-15']);
 });

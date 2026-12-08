@@ -13,6 +13,7 @@ export function newForm({ today, cal, parentId = '' }) {
   return {
     id: '', kind: 'task', name: '', description: '', start, duration: 1, end: start,
     parentId, pic: '', progress: 0, isInternal: true, url: '',
+    dflt: { start, duration: 1, end: start }, // 切到「階段」會清空日期；切回其他類型時還原
   };
 }
 
@@ -36,6 +37,11 @@ export function formFromTask(t, cal) {
 /** 改類型。里程碑只留一個日期；從里程碑改成任務／階段時長度預設 1。 */
 export function applyKind(form, kind) {
   const f = { ...form, kind };
+  if (!form.id && kind === 'phase') { f.start = ''; f.duration = ''; f.end = ''; return f; } // 新階段預設不填日期，由底下項目彙總
+  if (!form.id && form.kind === 'phase' && !f.start && form.dflt) {
+    f.start = form.dflt.start; f.end = kind === 'milestone' ? form.dflt.start : form.dflt.end; f.duration = kind === 'milestone' ? '' : form.dflt.duration;
+    return f;
+  }
   if (kind === 'milestone') { f.end = f.start; f.duration = ''; return f; }
   if (form.kind === 'milestone') { f.duration = f.start ? 1 : ''; f.end = f.start; }
   return f;

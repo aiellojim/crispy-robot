@@ -206,3 +206,15 @@ test('patchOf／undoPatchOf／statePatch', () => {
   assert.deepEqual(undoPatchOf({ deadline: '2026-12-10' }, 'milestone'), { deadline: '2026-12-10' });
   assert.deepEqual(statePatch({ period_start: null, period_end: '2026-12-16', duration_wd: null }), { period_start: '', period_end: '2026-12-16', duration_wd: null });
 });
+
+test('applyKind：新增表單切到階段會清空日期；切回任務還原預設；既有項目不動', () => {
+  const f0 = newForm({ today: '2026-12-08', cal: CAL });
+  const ph = applyKind(f0, 'phase');
+  assert.deepEqual([ph.kind, ph.start, ph.duration, ph.end], ['phase', '', '', '']);
+  const back = applyKind(ph, 'task');
+  assert.deepEqual([back.kind, back.start, back.duration, back.end], ['task', '2026-12-08', 1, '2026-12-08']);
+  const ms = applyKind(ph, 'milestone');
+  assert.deepEqual([ms.start, ms.end, ms.duration], ['2026-12-08', '2026-12-08', '']);
+  const exist = { ...f0, id: 'x', start: '2026-12-14', duration: 3, end: '2026-12-16' };
+  assert.deepEqual(applyKind(exist, 'phase').start, '2026-12-14');
+});
