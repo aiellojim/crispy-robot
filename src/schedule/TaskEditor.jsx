@@ -29,6 +29,8 @@ export default function TaskEditor({
   const [busy, setBusy] = useState(false);
   const [saving, setSaving] = useState(false); // 只有按「儲存」時按鈕才顯示「儲存中…」（刪除確認、上下移時不顯示）
   const nameRef = useRef(null);
+  const composing = useRef(false);
+  const compEnd = useRef(0);
   useEsc(() => { if (!busy) onClose(); }, true);
   useEffect(() => { if (mode === "new") nameRef.current?.focus(); }, [mode]);
 
@@ -78,7 +80,14 @@ export default function TaskEditor({
         <div style={{ marginBottom: 14 }}>
           <label style={label} htmlFor="te-name">名稱</label>
           <input id="te-name" ref={nameRef} value={form.name} onChange={(e) => set("name", e.target.value)}
-            onKeyDown={(e) => { if (e.key === "Enter" && !e.nativeEvent.isComposing) submit(); }}
+            onCompositionStart={() => { composing.current = true; }}
+            onCompositionEnd={() => { composing.current = false; compEnd.current = Date.now(); }}
+            onKeyDown={(e) => {
+              // 中文／日文輸入法選字用的 Enter 不能當送出：Chrome 的 isComposing 為 true；
+              // Safari 的 compositionend 先於 keydown，isComposing 已是 false，但 keyCode 為 229，且剛結束組字
+              if (e.key !== "Enter" || composing.current || e.nativeEvent.isComposing || e.keyCode === 229 || Date.now() - compEnd.current < 80) return;
+              submit();
+            }}
             placeholder={milestone ? "例如：客戶驗收" : "例如：機台安裝與網路測試"} style={field}/>
         </div>
 
