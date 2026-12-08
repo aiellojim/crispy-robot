@@ -1,6 +1,6 @@
 # 專案時程（Schedule）擴充路線圖
 
-> 建立：2026-12-07。狀態：Phase 0 已完成（2026-12-07）；Phase 1a（唯讀時程分頁）、1b（編輯）、1c（拖曳）、1d（客戶版匯出）已完成；1b／1c／1d 已由 Jim 驗收，「時程」已取代「任務紀錄」（2026-12-08）。本檔是規劃文件，不是架構決策；`docs/architecture.md` 要等 Phase 0 驗收後、經 Jim 同意再補。
+> 建立：2026-12-07。狀態：Phase 0 已完成（2026-12-07）；Phase 1a（唯讀時程分頁）、1b（編輯）、1c（拖曳）、1d（客戶版匯出）已完成；1b／1c／1d 已由 Jim 驗收，「時程」已取代「任務紀錄」（2026-12-08）。本檔是規劃文件與各 Phase 的完成紀錄；已定案的架構摘要在 `docs/architecture.md`「專案時程」（2026-12-08 補上）。
 > 真值來源優先序：程式碼 > 本檔。
 
 ## 目標
@@ -20,7 +20,7 @@
 
 - `tasks` 表 25 筆（deadline 型 17、period 型 8），欄位：`name, description, type, deadline, period_start, period_end, url, completed, is_internal`。
   沒有層級、相依、負責人、進度。
-- `tasks` 的使用者：`TasksTab`、`CalendarPage`、`App` 的 handlers（新增／刪除／upsert）、`send-push`（掃到期任務）。
+- `tasks` 的使用者：`TasksTab`（2026-12-08 已移除，由時程分頁取代）、`CalendarPage`、`App` 的 handlers（新增／刪除／upsert）、`send-push`（掃到期任務）。
   新模型必須保持這些讀寫不壞。
 - `projects` 64 筆；地區：台灣 37、新加坡 11、日本 6、印尼 3、其他 3、馬來西亞 2、美國 1、澳洲 1。
 - `hotel-project-dashboard.jsx` 約 6,185 行，純 inline style，無甘特／圖表套件。
@@ -194,4 +194,9 @@
 - 還原點：git tag `before-replace-tasks-tab`（要找回舊 `TasksTab` 從這個 tag 看）。
 - **舊分頁有、時程分頁目前沒有的功能**：多選批次刪除、依「進行中／已完成」篩選、「依到期日排序」開關、列表展開收合的編輯。
   時程分頁改為一律在編輯視窗逐筆處理；若之後需要批次刪除或篩選，再補。
-- `tasks` 表與行事曆頁、推播都沒動；`docs/architecture.md` 第 22 行的分頁順序與第 372 行的 `tasks` 說明仍寫「任務紀錄」，等 Jim 同意後再更新。
+- `tasks` 表與行事曆頁、推播都沒動。`docs/architecture.md`（分頁順序、`tasks` 說明、新增「專案時程」節）、`docs/jsx-map.md`、`docs/todo.md`（#12 加註、新增 #15）、`docs/lessons.md`（#9 IME、#10 事件委派）、`CLAUDE.md`（路由加一行）已於 2026-12-08 一併更新。
+
+## Phase 1 收尾：待驗證與已知限制（2026-12-08）
+- 待 Jim：假日資料核對（`verified_at` 全空，台灣 2027 補假優先）；Safari 真實輸入法與列印／PDF；用真實專案資料看一次匯出；是否補回批次刪除／篩選／排序。
+- 已知限制：觸控裝置拖曳未測；週／月縮放拖曳解析度粗；專案自訂休息日沒有編輯介面；同層排序只能用上下移；匯出表頭固定格式。
+- 下一步 Phase 2 的待決問題：建立相依的操作（拖線，或在編輯視窗選前置任務）。

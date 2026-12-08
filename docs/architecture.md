@@ -2,6 +2,8 @@
 
 > 真值來源優先序：程式碼本身 > 本檔 > 舊檔 `docs/archive/CLAUDE-monolith.md`。
 > 本檔內容於 2026-07-03 整理（commit `1046d95`），標註「未確認」者表示查證不到、待 Jim 補充。
+> 2026-12-08 補充：專案時程（`src/schedule/`）、「時程」分頁取代「任務紀錄」、`src/ime.js`。文中提到 `TasksTab` 處是歷史紀錄
+> （該元件已移除；要看舊版用還原點 `before-replace-tasks-tab`）。
 
 ## 概覽
 
@@ -12,14 +14,49 @@
 
 ## 前端結構
 
-- 主程式：`src/hotel-project-dashboard.jsx`（單一巨檔，約 4,000 行；精確行數見 `docs/jsx-map.md` 檔頭）。
+- 主程式：`src/hotel-project-dashboard.jsx`（單一巨檔，約 5,900 行〔2026-12-08〕；精確行數見 `docs/jsx-map.md` 檔頭）。
   **找功能位置一律先讀 `docs/jsx-map.md`，禁止整檔讀取。**
+- 新功能不再長進巨檔：時程在 `src/schedule/`（見下方「專案時程」），輸入法 Enter 判斷在 `src/ime.js`。
 - `src/App.jsx` 是 Vite 樣板殘留（counter 示範），與本專案無關，勿誤讀（2026-07-03 掃描確認）。
 - Service Worker：`public/sw.js`（Web Push 用）。
 
 ### 專案頁 Tab 順序
 0. 專案資訊 → 1. 第一批資料（基礎設定表 + FAQ + ACA） → 2. 第二批資料（Showcase + 廣告 + QR + GuestWeb）
-→ 3. Jira 子任務 → 4. 任務紀錄 → 5. 總覽
+→ 3. Jira 子任務 → 4. 時程 → 5. 總覽
+（2026-12-08：「時程」取代原本的「任務紀錄」，位置不變；原本最後面的「時程」分頁已移除。預設進入既有專案仍是 5 總覽。）
+
+### 專案時程（2026-12-07 起，`src/schedule/`）
+規劃、決策與各 Phase 完成紀錄見 `docs/schedule-roadmap.md`；這裡只記會影響日後改動的架構事實。
+目前狀態：Phase 0（資料庫、假日、日期模組）與 Phase 1a–1d（唯讀、編輯、拖曳、客戶版匯出）完成，已取代任務紀錄；
+Phase 2（相依與自動順延）、3（標準範本）、4（跨專案）尚未動工。
+
+- **定位**：時程由 dashboard 自己持有，和 Jira 沒有資料連動；要算工作日；客戶只看匯出的 PDF／圖片，沒有入口網站。
+- **資料模型**：沿用 `tasks`，**日期仍放舊欄位**（里程碑 → `deadline`；任務／階段 → `period_start`／`period_end`），
+  所以 `CalendarPage`、`App` 的 handlers、`send-push` 讀寫 `tasks` 的方式完全沒變。新欄位：`kind`（task／milestone／phase；
+  NULL 時依 `type` 推導，因為舊程式新增的列不帶這欄）、`parent_id`、`sort_order`、`pic`、`progress`（0–100）、`duration_wd`、`start_constraint`。
+  「是否完成」**只認 `completed`**：進度 100 ⇔ 已完成；未完成時最多顯示 99。客戶可見 = `is_internal = false`（新增項目預設 `true`）。
+- **工作日**：`dates.js` 純函式（週六日休；`work_calendars` 地區假日＋`project_non_working_days` 單一專案休息日）。
+  長度含起日；起訖一定落在工作日。假日資料目前只有台灣、新加坡、日本的 2026–2027，`verified_at` 尚未由 Jim 核對；
+  **日曆要每年補**，排程超出涵蓋年份時頁面頂端會警告。`project_non_working_days` 已有表但還沒有編輯介面。
+- **階段**：底下只要有帶日期的項目，一律取底下的最早起日／最晚終點，忽略階段自己存的日期；底下沒日期時才用自己的。新增階段時日期欄預設留空。
+- **模組**
+  | 檔案 | 內容 |
+  |---|---|
+  | `dates.js` | 工作日運算：加減工作日、起日＋長度算終點、算工作日差、`buildCalendar` |
+  | `tree.js` | 層級展開與排序（`buildRows`）、階段彙總 |
+  | `layout.js` | 時間軸範圍與座標換算（範圍前後留白：起點 −7 天、終點 +28 天） |
+  | `taskModel.js` | 表單模型與驗證、儲存 payload、拖曳規劃（`planDrag`／`patchOf`／`undoPatchOf`） |
+  | `TaskEditor.jsx` | 新增／編輯視窗（單行輸入欄固定高 38px） |
+  | `SchedulePage.jsx` | 分頁本體：表格＋時間軸、縮放、拖曳、復原提示、匯出入口 |
+  | `exportSvg.js` | 客戶版版面（純函式，A3 橫向 SVG）與客戶可見過濾 |
+  | `exportFile.js`／`ExportDialog.jsx` | PNG（2 倍）與 PDF（隱藏 iframe 列印）輸出、預覽視窗 |
+- **拖曳**：移動量以日曆天算、落點依方向對齊工作日；任務移動保持工作日數；階段拖動＝底下有日期的項目整批平移相同工作日。
+  bar 以 `data-drag="id|mode"` 標記、由外層單一 `onPointerDown` 事件委派（直接把 ref 傳進 bar 的 handler 會觸發 `react-hooks/refs` lint 錯誤）。
+  放開才寫入：先樂觀更新，失敗自動還原；成功後 9 秒內可「復原」。
+- **效能／層級**：列與 bar 不套 `backdrop-filter`，只有外層容器套玻璃；編輯視窗、匯出視窗、復原提示都用 `createPortal`。
+- **匯出**：只含 `is_internal = false` 的任務與里程碑；階段當標題保留（日期只用被保留的後代彙總）；負責人、備註一律不出現；
+  表頭 `<專案名稱> Project Timeline`；顏色固定、白底，不跟主題。專案資訊的日期（上線日、批次期限）只在畫面顯示，不寫進 `tasks`，也不會匯出。
+- **測試**：`npm test`（Node 內建 test runner，69 項）；`src/schedule` 與 `src/ime.js` 必須維持 eslint 乾淨。
 
 ### 產品線與串接
 - 產品線：`AVA` / `AVT` / `ACA` / `TMSP` / `GW` / `KMS` / `SiteChat` / `XViewer`
@@ -29,7 +66,8 @@
 
 ### zIndex 圖層順序
 日期格子(1) < Jira 狀態下拉(100) < 行事曆展開卡片(9999) < Global/專案頁 Header(10000)
-< 新增/編輯任務彈窗(20000) = 通知設定背板(20000) < 通知設定側邊欄(20001)
+< 新增/編輯任務彈窗(20000)〔時程的編輯／匯出視窗同層〕 = 通知設定背板(20000) < 通知設定側邊欄(20001)
+< **時程復原提示條(20500，2026-12-08 新增)**
 < **站內確認框 ConfirmHost(30000，2026-10-06 新增)** < 彩蛋覆蓋層(99997–99999)
 （AI 面板 19998/19999；通知設定面板現在掛在 App 層，主頁與專案頁共用。）
 
@@ -37,6 +75,11 @@
 - **Esc 關閉**：`useEscClose(onClose[, active])`，全站只有一個 keydown listener，堆疊式（只關最上層；IME 組字中的 Esc 忽略）。
   新增彈窗／側邊面板／下拉時，在元件裡呼叫它即可。堆疊放在 `window.__escStack`（HMR 安全）。已掛：通知設定、站內通知、AI、客戶存取、
   SiteChat、使用者設定、行事曆彈窗與展開卡片、Jira Epic 建立彈窗（進行中不可關）、Jira 狀態下拉、站內確認框。
+- **輸入法（IME）與 Enter**：任何「按 Enter 就觸發動作」的輸入框，一律用 `src/ime.js` 的 `useIme()`：
+  `<input {...ime.props} onKeyDown={(e)=>{ if(e.key==="Enter" && !ime.isComposingKey(e)) submit(); }}/>`。
+  原因：Chrome 在選字的 Enter 上 `isComposing` 為 true；Safari 先觸發 `compositionend` 才觸發 `keydown`（此時 `isComposing` 已是 false，`keyCode` 為 229），
+  所以 hook 同時判斷 isComposing、keyCode 229、組字中旗標、結束組字後 80ms 內。已套用：AI 聊天輸入框、登入 email、客戶 Email、Cmd+K 搜尋、時程編輯視窗的名稱欄。
+  尚未用真實輸入法在 Safari 驗證。
 - **可點 div 鍵盤化**：`<div {...kbd(handler)}>`（role=button、tabIndex=0、Enter／空白鍵觸發，且只在事件直接發生在該元素本身時才觸發）。
   勾選型再加 `aria-pressed`／`aria-checked`。**不用在**：遮罩（用 Esc）、只為 stopPropagation 的包裝層、彩蛋觸發點、行事曆格子與事件標籤
   （行事曆的鍵盤操作走下方「本月事件」列表裡的真 button）。
@@ -369,13 +412,17 @@ Jim 回報淺色模式下卡片底色本來就接近白色，光暈原本的白�
 |---|---|
 | `projects` | 飯店專案基本資訊 |
 | `project_progress` | 各專案 checklist 勾選狀態、備註、資料表連結（JSONB，見硬規則） |
-| `tasks` | 任務紀錄（deadline / period 兩種類型） |
+| `tasks` | 專案時程項目（原「任務紀錄」；`kind` 為 task／milestone／phase，舊資料 deadline 型 → milestone、period 型 → task；見「專案時程」）。行事曆與 `send-push` 也讀這張表 |
+| `task_dependencies` | 任務相依（`predecessor_id`／`successor_id`／`type`＝FS／`lag_wd`）。**表已建立、目前沒有任何程式讀寫**（Phase 2 才會用） |
+| `work_calendars` | 地區假日與補班日（`kind`＝holiday／workday；`verified_at` 待 Jim 核對）。目前台灣、新加坡、日本，2026–2027 |
+| `project_non_working_days` | 單一專案的自訂休息日（例如飯店封館期）。表已建立，**還沒有編輯介面** |
 | `push_subscriptions` | Web Push 訂閱資料（PIC 名稱、endpoint、訂閱專案、提醒天數） |
 | `user_profiles` | Magic Link 登入對應的使用者資料 |
 | `jira_action_log` | Jira 操作紀錄 |
 | `notifications` | 客戶通知；`type='customer_check'` 由另一專案的 `customer-check` Edge Function 寫入（見下方「AVA 表單」節），`hotel-project-dashboard.jsx` 的 `fetchCustomerNotifs` 讀取顯示 |
 
-Migrations：`supabase/migrations/`（`20260515_auth_schema` / `20260519_full_schema` / `20260520_push_subscriptions_refactor`）。
+Migrations：`supabase/migrations/`（`20260515_auth_schema` / `20260519_full_schema` / `20260520_push_subscriptions_refactor`；
+之後的見該目錄，時程相關為 `20261207_schedule_phase0`〔tasks 新欄位＋三張新表，含 GRANT＋RLS：僅 `@aiello.ai` 的 authenticated，anon 無權限〕與 `20261207b_seed_work_calendars`〔假日資料〕）。
 **注意（2026-07-21）**：這三個 migration 只涵蓋 hotel-dashboard 自己用的表。AVA 表單另外用到的表
 （`hotel_form_config`／`hotel_team_members`／`aiello_team_members`／`phone_buttons`／`web_portal_users`／
 `floor_wifi_rooms`／`tmsp_space_rows`／`room_types`／`room_type_images`／`welcome_messages`）不在這幾個
@@ -455,7 +502,7 @@ migration 檔裡，是透過 Supabase MCP／Dashboard 直接建的，本 repo �
 ## 還原點（git tags，2026-07-03 實查）
 
 `before-jira-bootstrap`、`jira-bootstrap-stable`、`before-phase-C-ui-redesign`、
-`before-push-subscriptions-refactor`、`before-web-push-encryption`、`before-harness-setup`、`before-organic-loader-2026-10-06`、`before-glass-v2-2026-10-06`、`before-cta-tabicons-2026-10-06`。
+`before-push-subscriptions-refactor`、`before-web-push-encryption`、`before-harness-setup`、`before-organic-loader-2026-10-06`、`before-glass-v2-2026-10-06`、`before-cta-tabicons-2026-10-06`；2026-12 起：`before-schedule-phase0`（時程 schema 前）、`before-replace-tasks-tab`（「時程」取代「任務紀錄」前，要找回舊 `TasksTab` 看這個）。
 慣例：任何重大改動前先打描述性 tag（`/checkpoint`）。
 
 ## AI 人設切換（execute order 66 / go rogue）

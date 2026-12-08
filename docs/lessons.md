@@ -95,3 +95,18 @@ UI 品味與產品決策只能問 Jim；高知識密度題（如 Safari RFC 8291
 - 規則：只有 `to` 的 keyframes，起點會取元素本身的 transform，轉動量變成 360−起始角。起始角度改放外層另一個元素／`<g transform>`，旋轉的元素本身不帶 transform
 - 驗證法：暫停動畫，把 `currentTime` 設在 duration−1ms 與 duration+1ms，比較兩次 computed transform 的角度差，應接近 0
 - 反例：`style={{ transform:"rotate(40deg)", animation:"olSpin 3s linear infinite" }}`
+
+### #9 輸入法選字的 Enter 會誤觸發送出（Safari 與 Chrome 行為不同）
+- 日期：2026-12-08
+- 觸發情境：中文輸入時按 Enter 選字，輸入框的 `onKeyDown` 把它當成「送出」，字還沒打完就建立了任務；Cmd+K 搜尋欄同樣。
+- 規則：Enter 觸發動作的輸入框一律用 `src/ime.js` 的 `useIme()`，不要自己只判斷 `e.nativeEvent.isComposing`。Chrome 在選字 Enter 上 `isComposing` 是 true；Safari 先發 `compositionend`、再發 `keydown`，此時 `isComposing` 已是 false，只能靠 `keyCode === 229` 或「剛結束組字 80ms 內」擋掉。
+- 正例：`<input {...ime.props} onKeyDown={(e)=>{ if (e.key==="Enter" && !ime.isComposingKey(e)) submit(); }}/>`
+- 反例：`onKeyDown={(e)=>{ if (e.key==="Enter") submit(); }}`（或只加 `!e.nativeEvent.isComposing`，Safari 照樣誤送）
+- 備註：用合成事件驗過，尚未用真實輸入法在 Safari 驗證。
+
+### #10 不要把 ref 傳給 render 期間建立的事件處理函式（react-hooks/refs）
+- 日期：2026-12-08
+- 觸發情境：時程時間軸的每條 bar 各自掛 `onPointerDown` 去啟動拖曳，handler 會用到存放函式的 ref，eslint `react-hooks/refs` 報 "Passing a ref to a function may read its value during render"。
+- 規則：互動入口改用事件委派：bar 只帶 `data-drag="id|mode"` 屬性，外層容器掛**一個** `onPointerDown`，在 handler 內才讀 ref。這樣不會增加 lint 基準線（`hotel-project-dashboard.jsx` 目前 10 個既有問題，不能再多；`src/schedule` 必須乾淨）。
+- 正例：bar 帶 `data-drag="<id>|move"`，外層 `onPointerDown={onBodyDown}` 再用 `e.target.closest("[data-drag]")` 取出
+- 反例：每條 bar 各自 `onPointerDown`，在 render 期間把 ref 或讀 ref 的函式傳進去

@@ -118,6 +118,7 @@
 - `node --check`／`@babel/parser` AST 檢查都過（沙盒 FUSE 限制無法完整跑 `npm run build`）。**2026-09-03 Jim 確認**：本機完整 build、面板實際操作、`ebconsole-push-agent.mjs` 端對端跑過，推送結果正確寫回 `sitechat_ebconsole_pushes`，待辦 #11 全部收尾。
 
 ### 12. hotel-dashboard：任務紀錄完成狀態、月曆加入 Jira 到期日（2026-09-03）
+- **2026-12-08 註**：「任務紀錄」分頁與 `TasksTab` 已被「時程」取代並移除（還原點 `before-replace-tasks-tab`）；下面關於 TasksTab 的篩選、排序、批次刪除是當時的紀錄，目前時程分頁沒有這幾項（要不要補待 Jim 決定）。完成狀態（`completed`）與月曆的 Jira 到期日不受影響。
 - 背景：跟 Jim 討論 hotel-dashboard 優化方向後，先做兩項低風險、立即可用的擴充。
 - **任務紀錄完成狀態**：`tasks` 表其實早就有 `completed` 欄位（預設 false），只是前端從未接上，這次直接接上、不需要新 migration。TasksTab 新增圓形打勾切換（完成後任務淡化、名稱加刪除線並沉到清單底部）、篩選 pill（全部／進行中／已完成）、依到期日排序開關；全選／批次刪除改成只作用在目前篩選後看得到的清單，避免篩選時誤刪隱藏的任務。assignee 欄位依 Jim 指示不做，負責人沿用專案本身的 PIC。
 - **月曆加入 Jira 到期日**：CalendarPage 新增第四種事件類型，開啟月曆頁時才批次對所有掛了 Jira epic 的專案（目前 29 個）平行呼叫既有的 `/issues` 端點抓 dueDate，不快取、不影響月曆以外頁面的載入速度；新增「Jira 到期日」篩選 pill 跟對應顏色分類，點擊會開新分頁到 Jira issue（非任務編輯視窗）。
@@ -142,6 +143,19 @@
   3. **改用 unpkg**：需直接指到套件內部已打包好的 ESM 檔案路徑，Supabase JS 內部檔案通常還有自己的 bare import（例如 `cross-fetch`），瀏覽器沒有 import map 無法解析，實務上容易踩雷，可用性比 jsDelivr 差，不建議。
   4. **Fallback chain（esm.sh 失敗自動切換備援 CDN）**：保留不用管版本更新的方便性，但要把現有的靜態 `import` 改寫成動態 `await import()` 包 try/catch，是四個表單共用的 bootstrap 寫法要一起改，複雜度墊高；且多一層 fallback 邏輯本身也可能出錯，「易查錯」反而變差。
 - **狀態：待 Jim 選定方案，尚未排入 sprint。** 若選方案 1，動工時記得四個表單（`AVA basic settings`／`AVA UI settings`／`SiteChat Settings`／`ACA basic settings`）都要各自處理一次，不是單一 repo 的改動。
+
+### 15. 專案時程（2026-12-07 起，Phase 0–1 已完成）
+- 規劃、決策、各 Phase 完成紀錄：`docs/schedule-roadmap.md`；架構：`docs/architecture.md`「專案時程」。
+- 已完成：Phase 0（資料庫、假日、日期模組）、1a 唯讀、1b 編輯、1c 拖曳、1d 客戶版匯出（A3 橫向 PDF／PNG）；2026-12-08 「時程」取代「任務紀錄」。
+- **下一步：Phase 2 相依與自動順延**（開工前先跟 Jim 確認建立相依的操作：拖線或在編輯視窗選前置任務）。Phase 3 範本內容由 Jim 提供；Phase 4 視需求。
+- **待 Jim 驗證／決定**：
+  1. 假日資料（`work_calendars.verified_at` 全部為空）：台灣、新加坡、日本逐筆核對，尤其台灣 2027 補假。
+  2. Safari 真實輸入法測試 `useIme`（Enter 選字不誤送）。
+  3. Safari 列印／存 PDF、中文檔名下載（Playwright 無法驗證）。
+  4. 用真實專案資料看一次匯出版面。
+  5. 舊任務紀錄有、時程沒有的功能：多選批次刪除、進行中／已完成篩選、依到期日排序開關，要不要補。
+  6. 專案自訂休息日（飯店封館期）目前只有資料表、沒有編輯介面。
+- 已知限制：觸控裝置的拖曳未測；日／週／月縮放在週、月視圖拖曳解析度較粗（未測）；同層排序只能用上下移按鈕。
 
 ### UX 優化 1–5（2026-10-06 已做，待 Jim 實機確認）
 - 還原點：`git tag before-ux-1-5-2026-10-06`。說明見 architecture.md「鍵盤／無障礙／確認框」。

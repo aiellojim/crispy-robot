@@ -24,6 +24,7 @@ React（Vite）+ 純 inline style 前端（Vercel）＋ Supabase 後端（Postgr
 | 架構、資料表、Edge Function 決策、zIndex、產品線 | `docs/architecture.md` |
 | 改 loading 動畫（換款式、速度、形狀、尺寸慣例） | `src/OrganicLoader.jsx`（檔頭註解即用法；詳見 `docs/architecture.md`「Loading 動畫」） |
 | 改玻璃質感（斜向光、邊緣光、陰影色調、深色字重）或新增 `--lg-*` token | `src/glassFx.js`（檔頭註解；詳見 `docs/architecture.md`「Glass v2 質感加成」） |
+| 動專案「時程」分頁（`src/schedule/`、工作日／假日、拖曳、客戶版匯出、`tasks` 新欄位、`work_calendars`） | `docs/schedule-roadmap.md`（規劃與各 Phase 完成紀錄）＋ `docs/architecture.md`「專案時程」 |
 | 目前待辦與方案評估 | `docs/todo.md` |
 | 動 RLS／policy／新增資料表／新增 RPC（含方案 B 的 anon 隔離）；**建表 migration 一律要同時寫 GRANT＋RLS（Supabase 2026-10-30 起不再自動授權）** | `docs/rls-baseline-2026-10-21.md`（現況基準、第 7 節新增資料表規則、分階段與回滾 SQL）＋ `docs/todo.md` #6 |
 | 要派 subagent（大量掃描、結案驗證） | `docs/delegation.md` + `docs/templates/` |
