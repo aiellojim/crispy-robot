@@ -1,5 +1,6 @@
-// 專案「時程」分頁（Phase 1：可新增／編輯／刪除／上下移，以及拖曳移動、調整長度）。
-// 資料來自 tasks（沿用既有欄位）＋專案基本資料的日期；工作日曆來自 work_calendars／project_non_working_days。
+// 專案「時程」分頁（Phase 1：可新增／編輯／刪除／上下移，以及拖曳移動、調整長度；Phase 2a：任務相依與箭頭）。
+// 資料來自 tasks（沿用既有欄位）＋專案基本資料的日期；工作日曆來自 work_calendars／project_non_working_days；
+// 相依來自 task_dependencies（FS＋lag，在編輯視窗設定「前置任務」；時間軸畫箭頭，違反時標紅）。
 // 版面約定：左側欄 sticky、右側時間軸橫向捲動；兩邊的列高來自同一份 model，所以一定對齊。
 // 效能：列與 bar 不套 backdrop-filter，毛玻璃只在最外層容器套一次（見 docs/schedule-roadmap.md「風險」）。
 import { useState, useEffect, useMemo, useRef } from "react";
@@ -7,6 +8,8 @@ import { createPortal } from "react-dom";
 import { buildCalendar, workdaysBetween, toDayNumber } from "./dates.js";
 import { normalizeTask, buildRows, statusOf, projectDateItems } from "./tree.js";
 import { ZOOMS, computeRange, dayIndex, monthSegments, weekTicks, uncoveredYears, localTodayIso } from "./layout.js";
+import { normalizeDep, evaluateDeps, diffDeps } from "./graph.js";
+import { routeFS, toPath, arrowHead } from "./arrows.js";
 import { newForm, formFromTask, buildDbRow, toStateTask, nextSortOrder, moveSibling, planDrag, patchOf, undoPatchOf, statePatch } from "./taskModel.js";
 import TaskEditor from "./TaskEditor.jsx";
 import ExportDialog from "./ExportDialog.jsx";
@@ -69,6 +72,28 @@ export default function SchedulePage({ db, projectId, region, info, tasks, glass
     return () => { off = true; };
   }, [db, region, projectId, calKey]);
 
+  // ── 任務相依（task_dependencies）──
+  const [depState, setDepState] = useState({ key: "", status: "loading", rows: [], error: "" });
+  const dep = useMemo(
+    () => (depState.key === projectId ? depState : { key: projectId, status: "loading", rows: [], error: "" }),
+    [depState, projectId],
+  );
+  useEffect(() => {
+    let off = false;
+    (async () => {
+      try {
+        const { data, error } = await db.from("task_dependencies").select("id,predecessor_id,successor_id,type,lag_wd").eq("project_id", projectId);
+        if (error) throw error;
+        if (!off) setDepState({ key: projectId, status: "ready", rows: (data ?? []).map(normalizeDep), error: "" });
+      } catch (e) {
+        if (!off) setDepState({ key: projectId, status: "error", rows: [], error: e?.message || String(e) });
+      }
+    })();
+    return () => { off = true; };
+  }, [db, projectId]);
+  const depRows = dep.rows;
+  const changeDeps = (fn) => setDepState((s) => (s.key === projectId ? { ...s, rows: fn(s.rows) } : s));
+
   const calendar = useMemo(() => buildCalendar({
     regionRows: cal.regionRows,
     projectRows: cal.projectRows,
@@ -116,6 +141,19 @@ export default function SchedulePage({ db, projectId, region, info, tasks, glass
   const itemRows = model.filter((x) => x.type === "item");
   const hasItems = itemRows.length > 0;
 
+  // 相依檢查用目前畫面上的列（含拖曳預覽），所以拖動前置任務時箭頭會即時變紅
+  const itemName = useMemo(() => new Map(items.map((i) => [i.id, i.name])), [items]);
+  const depEval = useMemo(() => {
+    const rowById = new Map();
+    for (const x of model) if (x.type === "item" && !x.row.item.derived) rowById.set(x.row.item.id, { start: x.row.start, end: x.row.end });
+    return evaluateDeps({ deps: depRows, rowById, cal: calendar });
+  }, [model, depRows, calendar]);
+  const violatedBySucc = useMemo(() => {
+    const m = new Map();
+    for (const e of depEval) if (e.status === "violated") m.set(e.dep.succ, [...(m.get(e.dep.succ) ?? []), e]);
+    return m;
+  }, [depEval]);
+
   // 進入、換縮放時把今天捲到左側欄右邊一點的位置
   const lastStart = useRef(null);
   useEffect(() => {
@@ -139,7 +177,31 @@ export default function SchedulePage({ db, projectId, region, info, tasks, glass
     const t = (tasks ?? []).find((x) => x.id === id);
     if (t) setEditor({ mode: "edit", form: formFromTask(t, calendar) });
   };
-  const saveForm = async (form) => {
+  // 把編輯視窗的「前置任務」清單同步到 task_dependencies；失敗時項目本身已儲存，訊息要講清楚
+  const syncDeps = async (succId, preds) => {
+    const diff = diffDeps(depRows.filter((d) => d.succ === succId), preds);
+    const fail = (e) => new Error(`項目已儲存，但前置任務沒有完整寫入：${e.message || "寫入錯誤"}；再按一次儲存可重試。`);
+    if (diff.remove.length) {
+      const { error } = await db.from("task_dependencies").delete().in("id", diff.remove);
+      if (error) throw fail(error);
+      changeDeps((rows) => rows.filter((d) => !diff.remove.includes(d.id)));
+    }
+    if (diff.update.length) {
+      const rs = await Promise.all(diff.update.map((u) => db.from("task_dependencies").update({ lag_wd: u.lag }).eq("id", u.id)));
+      const ok = new Map(diff.update.filter((_, i) => !rs[i].error).map((u) => [u.id, u.lag]));
+      if (ok.size) changeDeps((rows) => rows.map((d) => (ok.has(d.id) ? { ...d, lag: ok.get(d.id) } : d)));
+      const bad = rs.find((r) => r.error);
+      if (bad) throw fail(bad.error);
+    }
+    if (diff.add.length) {
+      const { data, error } = await db.from("task_dependencies")
+        .insert(diff.add.map((a) => ({ project_id: projectId, predecessor_id: a.pred, successor_id: succId, type: "FS", lag_wd: a.lag })))
+        .select("id,predecessor_id,successor_id,type,lag_wd");
+      if (error) throw fail(error);
+      changeDeps((rows) => [...rows, ...(data ?? []).map(normalizeDep)]);
+    }
+  };
+  const saveForm = async (form, preds) => {
     const existing = (tasks ?? []).find((t) => t.id === form.id);
     const id = existing ? existing.id : crypto.randomUUID();
     const sameParent = existing && (existing.parent_id || "") === (form.parentId || "");
@@ -149,19 +211,22 @@ export default function SchedulePage({ db, projectId, region, info, tasks, glass
     if (error) throw new Error(error.message || "儲存失敗");
     const st = toStateTask(row);
     onTasksChange((prev) => (prev.some((t) => t.id === id) ? prev.map((t) => (t.id === id ? { ...t, ...st } : t)) : [...prev, st]));
+    if (preds) await syncDeps(id, preds);
   };
   const deleteCurrent = async () => {
     const id = editor.form.id;
     const kids = items.filter((i) => i.parentId === id).length;
+    const nDeps = depRows.filter((d) => d.pred === id || d.succ === id).length;
     const ok = await confirm({
       title: "刪除項目",
-      message: `確定要刪除「${editor.form.name || "（未命名）"}」嗎？${kids ? `底下的 ${kids} 個項目會移到最上層。` : ""}此操作無法還原。`,
+      message: `確定要刪除「${editor.form.name || "（未命名）"}」嗎？${kids ? `底下的 ${kids} 個項目會移到最上層。` : ""}${nDeps ? `與它相關的 ${nDeps} 條相依也會一併移除。` : ""}此操作無法還原。`,
       confirmLabel: "刪除",
     });
     if (!ok) return false;
     const { error } = await db.from("tasks").delete().eq("id", id);
     if (error) throw new Error(error.message || "刪除失敗");
     onTasksChange((prev) => prev.filter((t) => t.id !== id).map((t) => (t.parent_id === id ? { ...t, parent_id: null } : t)));
+    changeDeps((rows) => rows.filter((d) => d.pred !== id && d.succ !== id)); // 資料庫端由外鍵 on delete cascade 一併刪除
     return true;
   };
   const moveCurrent = async (dir) => {
@@ -296,6 +361,10 @@ export default function SchedulePage({ db, projectId, region, info, tasks, glass
     }
   }
 
+  if (dep.status === "error") warnings.push(`無法載入任務相依（${dep.error}），箭頭與「前置任務」暫時無法使用。`);
+  const nViolated = violatedBySucc.size;
+  if (nViolated) warnings.push(`有 ${nViolated} 個項目的起日早於前置任務完成後的最早可開始日（箭頭標紅）。目前不會自動順延，請手動調整日期。`);
+
   const fmt = (iso) => (iso.slice(0, 4) === todayYear ? iso.slice(5).replace("-", "/") : iso.slice(2).replace(/-/g, "/"));
   const dateText = (row) => {
     if (!row.start || !row.end) return "未排程";
@@ -338,6 +407,10 @@ export default function SchedulePage({ db, projectId, region, info, tasks, glass
             <span style={{ fontSize: 10, flexShrink: 0, padding: "1px 6px", borderRadius: 10, background: "var(--accent-light)", color: "var(--accent-text)" }}>客戶可見</span>
           )}
           {it.pic && <span style={{ fontSize: 10, flexShrink: 0, color: "var(--text-subtle)" }}>{it.pic}</span>}
+          {violatedBySucc.has(it.id) && (
+            <span style={{ fontSize: 10, flexShrink: 0, padding: "1px 6px", borderRadius: 10, background: "var(--red-light)", color: "var(--red)" }}
+              title={violatedBySucc.get(it.id).map((e) => `起日早於前置任務「${itemName.get(e.dep.pred) ?? ""}」完成後的最早可開始日 ${e.earliest}（早了 ${e.slipWd} 個工作日）`).join("\n")}>早於前置</span>
+          )}
         </div>
         <span style={{ fontFamily: mono, fontSize: 11, color: row.start ? "var(--text-mid)" : "var(--text-subtle)", whiteSpace: "nowrap" }}
           title={row.start ? `${row.start}${row.end && row.end !== row.start ? ` → ${row.end}` : ""}${row.rolled ? "（由子項目彙總）" : ""}` : undefined}>
@@ -445,6 +518,25 @@ export default function SchedulePage({ db, projectId, region, info, tasks, glass
     );
   });
 
+  // 相依箭頭：FS，從前置右端到後續左端；違反時紅色。畫在 bar 底下（zIndex 2），不攔截滑鼠事件
+  const place = new Map(itemRows.filter((x) => !x.row.item.derived && x.row.start && x.row.end).map((x) => [x.row.item.id, x]));
+  const arrows = depEval.filter((e) => e.status !== "unknown" && place.has(e.dep.pred) && place.has(e.dep.succ)).map((e) => {
+    const p = place.get(e.dep.pred), s = place.get(e.dep.succ);
+    const pMs = p.row.item.kind === "milestone", sMs = s.row.item.kind === "milestone";
+    const x1 = pMs ? dayIndex(range, p.row.end) * px + px / 2 + 9 : (dayIndex(range, p.row.end) + 1) * px;
+    const x2 = sMs ? dayIndex(range, s.row.start) * px + px / 2 - 9 : dayIndex(range, s.row.start) * px;
+    const pts = routeFS({ x1, y1: p.y + p.h / 2, x2, y2: s.y + s.h / 2, rowH: ROW_H, gap: Math.min(10, Math.max(4, px * 0.45)) });
+    const bad = e.status === "violated";
+    const c = bad ? "var(--red)" : "var(--text-mid)";
+    const last = pts[pts.length - 1];
+    return (
+      <g key={e.dep.id} style={{ opacity: bad ? 1 : 0.75 }}>
+        <path d={toPath(pts)} fill="none" strokeWidth={bad ? 1.6 : 1.2} strokeLinejoin="round" style={{ stroke: c }}/>
+        <polygon points={arrowHead(last[0], last[1])} style={{ fill: c }}/>
+      </g>
+    );
+  });
+
   // 拖曳中：在項目旁邊顯示新日期與工作日數
   let dragChip = null;
   if (dragging && preview) {
@@ -477,6 +569,9 @@ export default function SchedulePage({ db, projectId, region, info, tasks, glass
         <div key={i} style={{ position: "absolute", left: 0, right: 0, top: x.y, height: x.h, boxSizing: "border-box",
           borderBottom: "1px solid var(--border)", background: x.type === "group" ? "var(--surface-raised)" : "transparent", opacity: x.type === "group" ? 0.7 : 1 }}/>
       ))}
+      {arrows.length > 0 && (
+        <svg width={totalW} height={bodyH} aria-hidden="true" style={{ position: "absolute", left: 0, top: 0, pointerEvents: "none", zIndex: 2, overflow: "visible" }}>{arrows}</svg>
+      )}
       {bars}
       {dragChip}
       <div style={{ position: "absolute", left: todayIdx * px + px / 2 - 1, top: 0, bottom: 0, width: 2, background: "var(--red)", opacity: 0.75,
@@ -554,6 +649,8 @@ export default function SchedulePage({ db, projectId, region, info, tasks, glass
           {legendItem(bar("var(--red)", true), "已逾期")}
           {legendItem(bar("var(--green)", true), "已完成")}
           {legendItem(dia("var(--purple)", false), "專案日期")}
+          {depRows.length > 0 && legendItem(<span style={{ width: 18, height: 0, borderTop: "1.5px solid var(--text-mid)", display: "inline-block" }}/>, "相依（前置 → 後續）")}
+          {nViolated > 0 && legendItem(<span style={{ width: 18, height: 0, borderTop: "2px solid var(--red)", display: "inline-block" }}/>, "違反相依")}
           {showShade && legendItem(<span style={{ width: 14, height: 10, background: "var(--text)", opacity: 0.1, display: "inline-block", borderRadius: 2 }}/>, "週末／假日")}
           {legendItem(<span style={{ width: 2, height: 12, background: "var(--red)", display: "inline-block" }}/>, "今天")}
         </div>
@@ -578,6 +675,7 @@ export default function SchedulePage({ db, projectId, region, info, tasks, glass
       )}
       {editor && (
         <TaskEditor key={editor.form.id || "new"} mode={editor.mode} initial={editor.form} items={items} cal={calendar} useEsc={useEsc}
+          deps={depRows} depsStatus={dep.status}
           childCount={editingId ? items.filter((i) => i.parentId === editingId).length : 0}
           canMoveUp={editingId ? moveSibling(items, editingId, -1).length > 0 : false}
           canMoveDown={editingId ? moveSibling(items, editingId, 1).length > 0 : false}

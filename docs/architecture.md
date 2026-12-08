@@ -28,7 +28,7 @@
 ### 專案時程（2026-12-07 起，`src/schedule/`）
 規劃、決策與各 Phase 完成紀錄見 `docs/schedule-roadmap.md`；這裡只記會影響日後改動的架構事實。
 目前狀態：Phase 0（資料庫、假日、日期模組）與 Phase 1a–1d（唯讀、編輯、拖曳、客戶版匯出）完成，已取代任務紀錄；
-Phase 2（相依與自動順延）、3（標準範本）、4（跨專案）尚未動工。
+Phase 2a（相依：編輯視窗設前置任務、時間軸箭頭、違反標紅）已完成；2b 自動順延、2c 影響分析、2d 匯出箭頭、Phase 3（標準範本）、4（跨專案）尚未動工。
 
 - **定位**：時程由 dashboard 自己持有，和 Jira 沒有資料連動；要算工作日；客戶只看匯出的 PDF／圖片，沒有入口網站。
 - **資料模型**：沿用 `tasks`，**日期仍放舊欄位**（里程碑 → `deadline`；任務／階段 → `period_start`／`period_end`），
@@ -46,6 +46,8 @@ Phase 2（相依與自動順延）、3（標準範本）、4（跨專案）尚�
   | `tree.js` | 層級展開與排序（`buildRows`）、階段彙總 |
   | `layout.js` | 時間軸範圍與座標換算（範圍前後留白：起點 −7 天、終點 +28 天） |
   | `taskModel.js` | 表單模型與驗證、儲存 payload、拖曳規劃（`planDrag`／`patchOf`／`undoPatchOf`） |
+  | `graph.js` | 相依規則（純函式）：循環偵測、上下游、`evaluateDeps`（違反判斷）、`diffDeps`、前置選項與存檔前驗證 |
+  | `arrows.js` | 相依箭頭的折線路徑 `routeFS` |
   | `TaskEditor.jsx` | 新增／編輯視窗（單行輸入欄固定高 38px） |
   | `SchedulePage.jsx` | 分頁本體：表格＋時間軸、縮放、拖曳、復原提示、匯出入口 |
   | `exportSvg.js` | 客戶版版面（純函式，A3 橫向 SVG）與客戶可見過濾 |
@@ -56,7 +58,10 @@ Phase 2（相依與自動順延）、3（標準範本）、4（跨專案）尚�
 - **效能／層級**：列與 bar 不套 `backdrop-filter`，只有外層容器套玻璃；編輯視窗、匯出視窗、復原提示都用 `createPortal`。
 - **匯出**：只含 `is_internal = false` 的任務與里程碑；階段當標題保留（日期只用被保留的後代彙總）；負責人、備註一律不出現；
   表頭 `<專案名稱> Project Timeline`；顏色固定、白底，不跟主題。專案資訊的日期（上線日、批次期限）只在畫面顯示，不寫進 `tasks`，也不會匯出。
-- **測試**：`npm test`（Node 內建 test runner，69 項）；`src/schedule` 與 `src/ime.js` 必須維持 eslint 乾淨。
+- **相依（Phase 2a）**：只有 FS＋lag（工作日，可為負），只在任務與里程碑之間；後續最早可開始日 = 前置終點之後第 (1+lag) 個工作日（`dates.fsEarliestStart`）。
+  在編輯視窗設定「前置任務」，時間軸畫箭頭，後續起日早於最早可開始日時箭頭標紅（**目前只標示，不自動順延**）。選單排除自己與自己的下游，存檔前再驗一次循環。
+  相依狀態由 `SchedulePage` 自己載入（不經 `App`）；相依錯誤不影響項目本身的儲存。匯出版面目前沒有箭頭。
+- **測試**：`npm test`（Node 內建 test runner，82 項）；`src/schedule` 與 `src/ime.js` 必須維持 eslint 乾淨。
 
 ### 產品線與串接
 - 產品線：`AVA` / `AVT` / `ACA` / `TMSP` / `GW` / `KMS` / `SiteChat` / `XViewer`
@@ -413,7 +418,7 @@ Jim 回報淺色模式下卡片底色本來就接近白色，光暈原本的白�
 | `projects` | 飯店專案基本資訊 |
 | `project_progress` | 各專案 checklist 勾選狀態、備註、資料表連結（JSONB，見硬規則） |
 | `tasks` | 專案時程項目（原「任務紀錄」；`kind` 為 task／milestone／phase，舊資料 deadline 型 → milestone、period 型 → task；見「專案時程」）。行事曆與 `send-push` 也讀這張表 |
-| `task_dependencies` | 任務相依（`predecessor_id`／`successor_id`／`type`＝FS／`lag_wd`）。**表已建立、目前沒有任何程式讀寫**（Phase 2 才會用） |
+| `task_dependencies` | 任務相依（`predecessor_id`／`successor_id`／`type`＝FS／`lag_wd`；同一對不可重複、不可自己指自己；任一端的 `tasks` 被刪時外鍵 cascade 一併刪除）。時程分頁讀寫（2026-12-08 起） |
 | `work_calendars` | 地區假日與補班日（`kind`＝holiday／workday；`verified_at` 待 Jim 核對）。目前台灣、新加坡、日本，2026–2027 |
 | `project_non_working_days` | 單一專案的自訂休息日（例如飯店封館期）。表已建立，**還沒有編輯介面** |
 | `push_subscriptions` | Web Push 訂閱資料（PIC 名稱、endpoint、訂閱專案、提醒天數） |
