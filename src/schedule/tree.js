@@ -33,7 +33,8 @@ export function normalizeTask(t) {
   }
   const completed = !!t.completed;
   const raw = Number(t.progress);
-  const progress = completed ? 100 : Number.isFinite(raw) ? Math.max(0, Math.min(100, Math.round(raw))) : 0;
+  // completed 是「完成」的唯一真值（任務紀錄也用它）；未完成時進度最多 99，避免兩邊對不上
+  const progress = completed ? 100 : Number.isFinite(raw) ? Math.max(0, Math.min(99, Math.round(raw))) : 0;
   return {
     id: t.id,
     name: (t.name || '').trim() || '（未命名）',
@@ -119,7 +120,7 @@ export function buildRows(items) {
  */
 export function statusOf(row, todayIso) {
   const { item, start, end } = row;
-  if (item.completed || item.progress >= 100) return 'done';
+  if (item.completed) return 'done';
   if (!start || !end) return 'unscheduled';
   if (end < todayIso) return 'overdue';
   if (start <= todayIso) return 'active';

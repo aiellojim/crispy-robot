@@ -5010,10 +5010,11 @@ const ProjectDetail = ({ project, isNew, onUpdate, onBack, onDelete, allPics, se
           </div>
         )}
 
-        {/* Step 6: 時程（Phase 1a 預覽，唯讀；邏輯在 src/schedule/） */}
+        {/* Step 6: 時程（Phase 1b：可編輯；邏輯在 src/schedule/；任務紀錄驗收後由此取代） */}
         {step===6&&(
           <SchedulePage db={sb} projectId={project.id} glass={GLASS}
-            region={info.region==="其他"?(info.regionOther||""):info.region} info={info} tasks={tasks}/>
+            region={info.region==="其他"?(info.regionOther||""):info.region} info={info} tasks={tasks}
+            onTasksChange={setTasks} confirm={askConfirm} useEsc={useEscClose}/>
         )}
 
         {/* Step 5: 總覽 */}

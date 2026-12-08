@@ -1,4 +1,4 @@
-// 專案「時程」分頁（Phase 1a：唯讀）。
+// 專案「時程」分頁（Phase 1b：可新增／編輯／刪除／上下移；拖曳是 1c）。
 // 資料來自 tasks（沿用既有欄位）＋專案基本資料的日期；工作日曆來自 work_calendars／project_non_working_days。
 // 版面約定：左側欄 sticky、右側時間軸橫向捲動；兩邊的列高來自同一份 model，所以一定對齊。
 // 效能：列與 bar 不套 backdrop-filter，毛玻璃只在最外層容器套一次（見 docs/schedule-roadmap.md「風險」）。
@@ -6,6 +6,9 @@ import { useState, useEffect, useMemo, useRef } from "react";
 import { buildCalendar, workdaysBetween } from "./dates.js";
 import { normalizeTask, buildRows, statusOf, projectDateItems } from "./tree.js";
 import { ZOOMS, computeRange, dayIndex, monthSegments, weekTicks, uncoveredYears, localTodayIso } from "./layout.js";
+import { newForm, formFromTask, buildDbRow, toStateTask, nextSortOrder, moveSibling } from "./taskModel.js";
+import TaskEditor from "./TaskEditor.jsx";
+import { CTA_CLASS } from "../glassFx.js";
 
 const ROW_H = 38;
 const GROUP_H = 28;
@@ -26,8 +29,12 @@ const STATUS_LABEL = { done: "已完成", overdue: "已逾期", active: "進行�
 
 const mono = "'DM Mono',monospace";
 
-export default function SchedulePage({ db, projectId, region, info, tasks, glass }) {
+const noopHook = () => {};
+
+export default function SchedulePage({ db, projectId, region, info, tasks, glass, onTasksChange, confirm, useEsc = noopHook }) {
   const [zoom, setZoom] = useState("week");
+  const [editor, setEditor] = useState(null); // { mode: "new" | "edit", form }
+  const [hoverId, setHoverId] = useState(null);
   const calKey = `${region || ""}|${projectId}`;
   const [calState, setCalState] = useState({ key: "", status: "loading", regionRows: [], projectRows: [], error: "" });
   // 換專案／地區時，舊的結果對不上 key，就視為載入中（不在 effect 內同步 setState）
@@ -71,7 +78,8 @@ export default function SchedulePage({ db, projectId, region, info, tasks, glass
   }, [cal]);
 
   // ── 項目與列模型 ──
-  const taskRows = useMemo(() => buildRows((tasks ?? []).map(normalizeTask)), [tasks]);
+  const items = useMemo(() => (tasks ?? []).map(normalizeTask), [tasks]);
+  const taskRows = useMemo(() => buildRows(items), [items]);
   const projRows = useMemo(
     () => projectDateItems(info).map((it) => ({ item: it, depth: 0, hasChildren: false, start: it.start, end: it.end, rolled: false })),
     [info?.launchDate, info?.batch1Deadline, info?.batch2Deadline], // eslint-disable-line react-hooks/exhaustive-deps
@@ -95,13 +103,67 @@ export default function SchedulePage({ db, projectId, region, info, tasks, glass
   const totalW = range.days * px;
   const todayIdx = dayIndex(range, today);
 
+  const itemRows = model.filter((x) => x.type === "item");
+  const hasItems = itemRows.length > 0;
+
   // 進入、換縮放時把今天捲到左側欄右邊一點的位置
+  const lastStart = useRef(null);
   useEffect(() => {
     const el = scrollRef.current;
-    if (el) el.scrollLeft = Math.max(0, todayIdx * px - 120);
-  }, [zoom, range.startN, range.days, cal.status]); // eslint-disable-line react-hooks/exhaustive-deps
+    if (!el) return;
+    el.scrollLeft = Math.max(0, todayIdx * px - 120);
+    lastStart.current = range.startN;
+  }, [zoom, cal.status, hasItems]); // eslint-disable-line react-hooks/exhaustive-deps
+  // 編輯後顯示範圍的起點變了（例如新增一個更早的項目）：補償捲動位置，畫面不要跳
+  useEffect(() => {
+    const el = scrollRef.current;
+    if (el && lastStart.current != null && lastStart.current !== range.startN) {
+      el.scrollLeft += (lastStart.current - range.startN) * px;
+      lastStart.current = range.startN;
+    }
+  }, [range.startN]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  const itemRows = model.filter((x) => x.type === "item");
+  // ── 編輯：寫入 tasks 成功後才更新畫面狀態；失敗 throw，由編輯視窗顯示錯誤 ──
+  const openNew = () => setEditor({ mode: "new", form: newForm({ today, cal: calendar }) });
+  const openEdit = (id) => {
+    const t = (tasks ?? []).find((x) => x.id === id);
+    if (t) setEditor({ mode: "edit", form: formFromTask(t, calendar) });
+  };
+  const saveForm = async (form) => {
+    const existing = (tasks ?? []).find((t) => t.id === form.id);
+    const id = existing ? existing.id : crypto.randomUUID();
+    const sameParent = existing && (existing.parent_id || "") === (form.parentId || "");
+    const sortOrder = sameParent ? (existing.sort_order ?? 0) : nextSortOrder(items.filter((i) => i.id !== id), form.parentId);
+    const row = buildDbRow(form, { projectId, sortOrder, id });
+    const { error } = await db.from("tasks").upsert(row);
+    if (error) throw new Error(error.message || "儲存失敗");
+    const st = toStateTask(row);
+    onTasksChange((prev) => (prev.some((t) => t.id === id) ? prev.map((t) => (t.id === id ? { ...t, ...st } : t)) : [...prev, st]));
+  };
+  const deleteCurrent = async () => {
+    const id = editor.form.id;
+    const kids = items.filter((i) => i.parentId === id).length;
+    const ok = await confirm({
+      title: "刪除項目",
+      message: `確定要刪除「${editor.form.name || "（未命名）"}」嗎？${kids ? `底下的 ${kids} 個項目會移到最上層。` : ""}此操作無法還原。`,
+      confirmLabel: "刪除",
+    });
+    if (!ok) return false;
+    const { error } = await db.from("tasks").delete().eq("id", id);
+    if (error) throw new Error(error.message || "刪除失敗");
+    onTasksChange((prev) => prev.filter((t) => t.id !== id).map((t) => (t.parent_id === id ? { ...t, parent_id: null } : t)));
+    return true;
+  };
+  const moveCurrent = async (dir) => {
+    const ups = moveSibling(items, editor.form.id, dir);
+    if (!ups.length) return;
+    const results = await Promise.all(ups.map((u) => db.from("tasks").update({ sort_order: u.sort_order }).eq("id", u.id)));
+    const okMap = new Map(ups.filter((_, i) => !results[i].error).map((u) => [u.id, u.sort_order]));
+    if (okMap.size) onTasksChange((prev) => prev.map((t) => (okMap.has(t.id) ? { ...t, sort_order: okMap.get(t.id) } : t)));
+    const bad = results.find((r) => r.error);
+    if (bad) throw new Error(bad.error.message || "排序失敗");
+  };
+  const editingId = editor?.mode === "edit" ? editor.form.id : null;
   const regionLabel = region || "";
   const warnings = [];
   if (cal.status === "error") warnings.push(`無法載入假日資料（${cal.error}），目前只排除週末。`);
@@ -139,9 +201,14 @@ export default function SchedulePage({ db, projectId, region, info, tasks, glass
     const dim = st === "done";
     const marker = it.kind === "milestone" ? "◆" : it.kind === "phase" ? "▾" : "▬";
     return (
-      <div key={it.id} title={it.description || undefined}
+      <div key={it.id} title={it.derived ? "專案資訊的日期，請到「專案資訊」修改" : it.description || "點一下編輯"}
+        role={it.derived ? undefined : "button"} tabIndex={it.derived ? undefined : 0}
+        onClick={it.derived ? undefined : () => openEdit(it.id)}
+        onKeyDown={it.derived ? undefined : (e) => { if (e.key === "Enter") openEdit(it.id); }}
+        onMouseEnter={it.derived ? undefined : () => setHoverId(it.id)} onMouseLeave={it.derived ? undefined : () => setHoverId(null)}
         style={{ height: x.h, display: "grid", gridTemplateColumns: `1fr ${COL_DATE}px ${COL_WD}px`, alignItems: "center",
-          padding: "0 10px", borderBottom: "1px solid var(--border)", fontSize: 13 }}>
+          padding: "0 10px", borderBottom: "1px solid var(--border)", fontSize: 13, boxSizing: "border-box",
+          cursor: it.derived ? "default" : "pointer", background: hoverId === it.id ? "var(--row-hover)" : "transparent" }}>
         <div style={{ display: "flex", alignItems: "center", gap: 6, minWidth: 0, paddingLeft: row.depth * 16 }}>
           <span style={{ fontSize: 9, flexShrink: 0, color: it.derived ? "var(--purple)" : st ? STATUS[st].color : "var(--text-subtle)" }}>{marker}</span>
           <span style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", minWidth: 0,
@@ -227,24 +294,27 @@ export default function SchedulePage({ db, projectId, region, info, tasks, glass
     if (it.kind === "milestone") {
       const past = it.derived && row.start < today;
       return (
-        <div key={it.id} title={tip} style={{ position: "absolute", left: i0 * px + px / 2 - 7, top: y + (h - 14) / 2, width: 14, height: 14,
-          boxSizing: "border-box", transform: "rotate(45deg)", border: `2px solid ${color}`, borderRadius: 2,
-          background: it.derived ? "var(--surface)" : color, opacity: past ? 0.5 : 1, zIndex: 3 }}/>
+        <div key={it.id} title={tip} onClick={it.derived ? undefined : () => openEdit(it.id)}
+          style={{ position: "absolute", left: i0 * px + px / 2 - 7, top: y + (h - 14) / 2, width: 14, height: 14,
+            boxSizing: "border-box", transform: "rotate(45deg)", border: `2px solid ${color}`, borderRadius: 2, cursor: it.derived ? "default" : "pointer",
+            background: it.derived ? "var(--surface)" : color, opacity: past ? 0.5 : 1, zIndex: 3 }}/>
       );
     }
     const left = i0 * px, width = Math.max(px, (i1 - i0 + 1) * px);
     if (it.kind === "phase") {
       const c = "var(--text-mid)";
       return (
-        <div key={it.id} title={tip} style={{ position: "absolute", left, top: y + h / 2 - 3, width, height: 6, background: c, opacity: 0.75, borderRadius: 2, zIndex: 3 }}>
+        <div key={it.id} title={tip} onClick={() => openEdit(it.id)}
+          style={{ position: "absolute", left, top: y + h / 2 - 3, width, height: 6, background: c, opacity: 0.75, borderRadius: 2, zIndex: 3, cursor: "pointer" }}>
           <div style={{ position: "absolute", left: 0, top: -3, width: 2, height: 12, background: c }}/>
           <div style={{ position: "absolute", right: 0, top: -3, width: 2, height: 12, background: c }}/>
         </div>
       );
     }
     return (
-      <div key={it.id} title={tip} style={{ position: "absolute", left, top: y + (h - 18) / 2, width, height: 18, boxSizing: "border-box",
-        border: `1px solid ${color}`, borderRadius: 4, overflow: "hidden", zIndex: 3 }}>
+      <div key={it.id} title={tip} onClick={() => openEdit(it.id)}
+        style={{ position: "absolute", left, top: y + (h - 18) / 2, width, height: 18, boxSizing: "border-box",
+          border: `1px solid ${color}`, borderRadius: 4, overflow: "hidden", zIndex: 3, cursor: "pointer" }}>
         <div style={{ position: "absolute", inset: 0, background: color, opacity: STATUS[st].track }}/>
         <div style={{ position: "absolute", left: 0, top: 0, bottom: 0, width: `${it.progress}%`, background: color }}/>
       </div>
@@ -276,10 +346,14 @@ export default function SchedulePage({ db, projectId, region, info, tasks, glass
         <div>
           <h2 style={{ fontSize: 20, fontWeight: 500, color: "var(--text)", margin: "0 0 4px" }}>時程</h2>
           <p style={{ fontSize: 13, color: "var(--text-canvas)", margin: 0 }}>
-            預覽版（唯讀）：資料來自「任務紀錄」與專案資訊的日期
+            點一下項目可編輯；資料與「任務紀錄」相同，專案資訊的日期為唯讀
             {regionLabel && <span> · 工作日曆：{regionLabel}</span>}
           </p>
         </div>
+        <div style={{ display: "flex", gap: 10, alignItems: "center" }}>
+        <button onClick={openNew} className={CTA_CLASS} disabled={cal.status === "loading"}
+          style={{ background: "var(--accent)", color: "var(--on-accent)", borderRadius: 8, padding: "8px 16px", fontSize: 13, fontWeight: 500,
+            cursor: "pointer", fontFamily: "inherit", border: "none" }}>＋ 新增項目</button>
         <div style={{ display: "flex", gap: 6 }} role="group" aria-label="時間軸縮放">
           {Object.entries(ZOOMS).map(([k, z]) => (
             <button key={k} onClick={() => setZoom(k)}
@@ -288,6 +362,7 @@ export default function SchedulePage({ db, projectId, region, info, tasks, glass
                 background: zoom === k ? "var(--accent)" : "var(--surface)",
                 color: zoom === k ? "var(--on-accent)" : "var(--text-mid)" }}>{z.label}</button>
           ))}
+        </div>
         </div>
       </div>
 
@@ -300,7 +375,7 @@ export default function SchedulePage({ db, projectId, region, info, tasks, glass
         <div style={{ ...glass, border: "1px solid var(--border)", borderRadius: 12, padding: "40px 0", textAlign: "center", fontSize: 13, color: "var(--text-mid)" }}>載入工作日曆…</div>
       ) : itemRows.length === 0 ? (
         <div style={{ ...glass, border: "1px solid var(--border)", borderRadius: 12, padding: "48px 24px", textAlign: "center", fontSize: 13, color: "var(--text-mid)", lineHeight: 1.8 }}>
-          這個專案還沒有任何任務或日期。<br/>在「任務紀錄」新增任務，或在「專案資訊」填上線日，就會出現在這裡。
+          這個專案還沒有任何任務或日期。<br/>按「＋ 新增項目」開始排時程，或在「專案資訊」填上線日。
         </div>
       ) : (
         <div style={{ ...glass, border: "1px solid var(--border)", borderRadius: 12, overflow: "hidden" }}>
@@ -329,6 +404,13 @@ export default function SchedulePage({ db, projectId, region, info, tasks, glass
           {showShade && legendItem(<span style={{ width: 14, height: 10, background: "var(--text)", opacity: 0.1, display: "inline-block", borderRadius: 2 }}/>, "週末／假日")}
           {legendItem(<span style={{ width: 2, height: 12, background: "var(--red)", display: "inline-block" }}/>, "今天")}
         </div>
+      )}
+      {editor && (
+        <TaskEditor key={editor.form.id || "new"} mode={editor.mode} initial={editor.form} items={items} cal={calendar} useEsc={useEsc}
+          childCount={editingId ? items.filter((i) => i.parentId === editingId).length : 0}
+          canMoveUp={editingId ? moveSibling(items, editingId, -1).length > 0 : false}
+          canMoveDown={editingId ? moveSibling(items, editingId, 1).length > 0 : false}
+          onSave={saveForm} onDelete={deleteCurrent} onMove={moveCurrent} onClose={() => setEditor(null)}/>
       )}
     </div>
   );

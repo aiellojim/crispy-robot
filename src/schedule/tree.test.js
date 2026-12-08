@@ -28,9 +28,10 @@ test('normalizeTask：缺漏與異常日期', () => {
   assert.equal(normalizeTask({ id: 'a', name: '   ' }).name, '（未命名）');
 });
 
-test('normalizeTask：進度——完成一律 100，其餘夾在 0–100', () => {
+test('normalizeTask：進度——完成一律 100，未完成最多 99', () => {
   assert.equal(normalizeTask({ id: 'a', completed: true, progress: 10 }).progress, 100);
-  assert.equal(normalizeTask({ id: 'a', progress: 250 }).progress, 100);
+  assert.equal(normalizeTask({ id: 'a', progress: 250 }).progress, 99);
+  assert.equal(normalizeTask({ id: 'a', progress: 100, completed: false }).progress, 99);
   assert.equal(normalizeTask({ id: 'a', progress: -5 }).progress, 0);
   assert.equal(normalizeTask({ id: 'a', progress: null }).progress, 0);
   assert.equal(normalizeTask({ id: 'a', progress: 40 }).progress, 40);
