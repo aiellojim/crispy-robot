@@ -555,12 +555,15 @@ export default function SchedulePage({ db, projectId, region, info, tasks, glass
       )}
       {toast && createPortal(
         <div role="status" style={{ position: "fixed", left: "50%", bottom: 28, transform: "translateX(-50%)", zIndex: 20500, display: "flex", alignItems: "center", gap: 14,
-          padding: "10px 16px", borderRadius: 10, fontSize: 13, background: toast.tone === "error" ? "var(--red)" : "var(--text)", color: toast.tone === "error" ? "#fff" : "var(--surface)",
-          boxShadow: "0 8px 28px rgba(0,0,0,0.28)", maxWidth: "calc(100vw - 32px)" }}>
+          padding: "10px 12px 10px 16px", borderRadius: 10, fontSize: 13, boxSizing: "border-box", maxWidth: "calc(100vw - 32px)",
+          fontFamily: "'Noto Sans TC','Inter',sans-serif", boxShadow: "0 8px 28px rgba(0,0,0,0.22)",
+          // 跟著主題走：一般提示用面板底色＋邊框（與編輯視窗相同），錯誤用紅色
+          background: toast.tone === "error" ? "var(--red)" : "var(--surface)", color: toast.tone === "error" ? "#fff" : "var(--text)",
+          border: `1px solid ${toast.tone === "error" ? "var(--red)" : "var(--border)"}` }}>
           <span>{toast.msg}</span>
           {toast.undo && (
             <button onClick={() => { const u = toast.undo; setToast(null); u(); }}
-              style={{ background: "none", border: "1px solid currentColor", color: "inherit", borderRadius: 6, padding: "3px 10px", fontSize: 12, cursor: "pointer", fontFamily: "inherit" }}>復原</button>
+              style={{ background: "var(--accent)", border: "1px solid var(--accent)", color: "var(--on-accent)", borderRadius: 6, padding: "3px 12px", fontSize: 12, fontWeight: 500, cursor: "pointer", fontFamily: "inherit" }}>復原</button>
           )}
         </div>,
         document.body,
