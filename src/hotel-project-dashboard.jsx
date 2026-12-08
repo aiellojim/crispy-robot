@@ -454,13 +454,6 @@ const calcPct = (proj) => {
   return Math.round((done / total) * 100);
 };
 
-const newTask = () => ({
-  id: crypto.randomUUID(), project_id: null,
-  name:"", description:"", type:"deadline",
-  deadline:"", period_start:"", period_end:"", url:"",
-  is_internal: true, completed: false,
-});
-
 // ─── DB ↔ UI ──────────────────────────────────────────────────
 const dbToUi = (row, prog) => ({
   id: row.id,
@@ -3908,329 +3901,13 @@ const JiraTab = ({ epicUrl, projectInfo, projectId, onBack, onNext, accessToken 
       )}
 
       <div style={{ marginTop:24 }}>
-        <NavRow onBack={onBack} onNext={onNext} nextLabel="下一步：任務紀錄 →" nextColor={C.accent}/>
+        <NavRow onBack={onBack} onNext={onNext} nextLabel="下一步：時程 →" nextColor={C.accent}/>
       </div>
 
       {/* Close dropdown on outside click */}
       {activeKey && (
         <div onClick={()=>setActiveKey(null)}
           style={{ position:"fixed", inset:0, zIndex:99 }}/>
-      )}
-    </div>
-  );
-};
-
-// ─── TasksTab ─────────────────────────────────────────────────
-const TasksTab = ({ projectId, tasks, onTasksChange }) => {
-  const taskTimer = useRef({});
-  const [selectedIds, setSelectedIds] = useState(new Set());
-  const [filterMode, setFilterMode] = useState("all"); // all | active | done
-  const [sortByDate, setSortByDate] = useState(false);
-  const [expanded, setExpanded] = useState({}); // task.id -> bool，收合列表沿用 Jira 子任務頁的展開互動
-
-  const toggleSelect = (id) => setSelectedIds(prev => {
-    const next = new Set(prev);
-    next.has(id) ? next.delete(id) : next.add(id);
-    return next;
-  });
-
-  const toggleExpand = (id) => setExpanded(prev => ({ ...prev, [id]: !prev[id] }));
-
-  // 篩選只影響顯示，全選／批次刪除都改成只作用在目前看得到的這份清單，避免篩選後「全選」
-  // 誤刪到被篩掉、畫面上看不到的任務。已完成的任務在「全部」篩選下永遠沉到清單最下面；
-  // 排序開關只決定「進行中」跟「已完成」各自內部要不要按到期日排。
-  const visibleTasks = useMemo(() => {
-    let list = filterMode==="active" ? tasks.filter(t=>!t.completed)
-      : filterMode==="done" ? tasks.filter(t=>t.completed)
-      : tasks;
-    if (sortByDate) {
-      const dateKey = (t) => t.type==="period" ? t.period_start : t.deadline;
-      list = [...list].sort((a,b) => {
-        const ka=dateKey(a), kb=dateKey(b);
-        if (!ka && !kb) return 0;
-        if (!ka) return 1;
-        if (!kb) return -1;
-        return ka.localeCompare(kb);
-      });
-    }
-    if (filterMode==="all") list = [...list].sort((a,b)=> (a.completed===b.completed)?0:a.completed?1:-1);
-    return list;
-  }, [tasks, filterMode, sortByDate]);
-
-  const isAllSelected = visibleTasks.length > 0 && visibleTasks.every(t=>selectedIds.has(t.id));
-  const toggleSelectAll = () => setSelectedIds(isAllSelected ? new Set() : new Set(visibleTasks.map(t => t.id)));
-
-  const addTask = () => {
-    const t = { ...newTask(), project_id:projectId };
-    onTasksChange([...tasks, t]);
-    setExpanded(prev => ({ ...prev, [t.id]: true })); // 新增的任務預設展開，方便直接填寫
-    // Insert to DB
-    sb.from("tasks").insert({
-      id:t.id, project_id:projectId, name:"", description:"",
-      type:"deadline", deadline:null, period_start:null, period_end:null,
-    }).then(({ error:e }) => { if(e) console.error(e); });
-  };
-
-  const removeTask = async (id) => {
-    if (!(await askConfirm({ title:"刪除任務", message:"確定要刪除此任務嗎？此操作無法還原。", confirmLabel:"刪除" }))) return;
-    onTasksChange(tasks.filter(t=>t.id!==id));
-    setSelectedIds(prev => { const next = new Set(prev); next.delete(id); return next; });
-    await sb.from("tasks").delete().eq("id", id);
-  };
-
-  const removeSelected = async () => {
-    if (!selectedIds.size) return;
-    if (!(await askConfirm({ title:"刪除任務", message:`確定要刪除選取的 ${selectedIds.size} 筆任務嗎？此操作無法還原。`, confirmLabel:"刪除" }))) return;
-    const ids = [...selectedIds];
-    onTasksChange(tasks.filter(t => !ids.includes(t.id)));
-    setSelectedIds(new Set());
-    await Promise.all(ids.map(id => sb.from("tasks").delete().eq("id", id)));
-  };
-
-  const updateTask = (id, field, value) => {
-    const updated = tasks.map(t => t.id===id ? { ...t, [field]:value } : t);
-    onTasksChange(updated);
-    // Debounce save
-    if (taskTimer.current[id]) clearTimeout(taskTimer.current[id]);
-    taskTimer.current[id] = setTimeout(async () => {
-      const t = updated.find(x=>x.id===id);
-      if (!t) return;
-      await sb.from("tasks").upsert({
-        id:t.id, project_id:t.project_id, name:t.name, description:t.description,
-        type:t.type, deadline:t.deadline||null, period_start:t.period_start||null, period_end:t.period_end||null,
-        url:t.url||"", is_internal:t.is_internal??true, completed:t.completed??false,
-      });
-    }, 800);
-  };
-
-  return (
-    <div style={{ animation:"fadeIn 0.25s ease" }}>
-      <div style={{ display:"flex", alignItems:"center", justifyContent:"space-between", marginBottom:selectedIds.size>0?12:24 }}>
-        <div>
-          <h2 style={{ fontSize:20, fontWeight:500, color:C.text, margin:"0 0 4px" }}>任務紀錄</h2>
-          <p style={{ fontSize:13, color:C.textCanvas, margin:0 }}>記錄與此專案相關的任務與期限</p>
-        </div>
-        <div style={{ display:"flex", gap:8, alignItems:"center" }}>
-          {tasks.length > 0 && (
-            <button onClick={toggleSelectAll}
-              style={{ background:C.bg, color:C.textMid, border:`1px solid ${C.border}`,
-                borderRadius:8, padding:"7px 14px", fontSize:12, cursor:"pointer", fontFamily:"inherit" }}>
-              {isAllSelected ? "取消全選" : "全選"}
-            </button>
-          )}
-          <button onClick={addTask} className={CTA_CLASS} style={{ background:C.accent, color:"var(--on-accent)",
-            borderRadius:8, padding:"9px 18px", fontSize:13, fontWeight:500,
-            cursor:"pointer", fontFamily:"inherit", boxShadow:`0 2px 8px ${C.accent}40` }}>+ 新增任務</button>
-        </div>
-      </div>
-
-      {/* 篩選 + 排序 */}
-      {tasks.length > 0 && (
-        <div style={{ display:"flex", flexWrap:"wrap", alignItems:"center", justifyContent:"space-between",
-          gap:12, marginBottom:16 }}>
-          <div style={{ display:"flex", gap:8 }}>
-            {[{ v:"all", text:"全部" }, { v:"active", text:"進行中" }, { v:"done", text:"已完成" }].map(({ v, text }) => (
-              <button key={v} onClick={()=>setFilterMode(v)}
-                style={{ padding:"6px 14px", borderRadius:20, fontFamily:"inherit", fontSize:12, fontWeight:400,
-                  cursor:"pointer", transition:"all 0.15s",
-                  border:`1px solid ${filterMode===v?C.accent:C.border}`,
-                  ...glassToggle(filterMode===v, C.accent),
-                  color:filterMode===v?"var(--on-accent)":C.textMid }}>
-                {text}
-              </button>
-            ))}
-          </div>
-          <button onClick={()=>setSortByDate(v=>!v)}
-            style={{ display:"flex", alignItems:"center", gap:6, padding:"6px 14px", borderRadius:8,
-              fontFamily:"inherit", fontSize:12, cursor:"pointer", transition:"all 0.15s",
-              border:`1px solid ${sortByDate?C.accent:C.border}`,
-              ...glassToggle(sortByDate, C.accentLight),
-              color:sortByDate?C.accentText:C.textMid }}>
-            <Ico name="sort" size={13} color="currentColor"/>依到期日排序
-          </button>
-        </div>
-      )}
-
-      {/* 批次操作列 */}
-      {selectedIds.size > 0 && (
-        <div style={{ ...GLASS, display:"flex", alignItems:"center", gap:12, padding:"10px 16px",
-          background:glassTint("accent"),
-          border:`1px solid ${C.accentBorder}`, boxShadow:RIM, borderRadius:12, marginBottom:16 }}>
-          <span style={{ fontSize:13, color:C.accentText, fontWeight:400 }}>已選取 {selectedIds.size} 筆</span>
-          <button onClick={removeSelected}
-            style={{ marginLeft:"auto", padding:"6px 16px", background:C.red, color:"var(--on-solid)", border:"none",
-              borderRadius:8, fontSize:13, fontWeight:500, cursor:"pointer", fontFamily:"inherit" }}>
-            <><Ico name="trash" size={13} color="currentColor"/> 刪除選取（{selectedIds.size}）</>
-          </button>
-        </div>
-      )}
-
-      {tasks.length===0 ? (
-        <div style={{ textAlign:"center", padding:"50px 0", color:C.textLight }}>
-          <div style={{ marginBottom:10 }}><Ico name="clipboardList" size={32} color="var(--text-subtle)"/></div>
-          <div style={{ fontSize:14, fontWeight:400 }}>尚無任務，點擊右上角「新增任務」開始</div>
-        </div>
-      ) : visibleTasks.length===0 ? (
-        <div style={{ textAlign:"center", padding:"50px 0", color:C.textLight }}>
-          <div style={{ marginBottom:10 }}><Ico name="clipboardList" size={32} color="var(--text-subtle)"/></div>
-          <div style={{ fontSize:14, fontWeight:400 }}>{filterMode==="done"?"還沒有已完成的任務":"目前沒有進行中的任務"}</div>
-        </div>
-      ) : (
-        <div style={{ display:"flex", flexDirection:"column", gap:16 }}>
-          {visibleTasks.map((task, idx) => {
-            const isSelected = selectedIds.has(task.id);
-            const isOpen = !!expanded[task.id];
-            const dueRaw = task.type==="period" ? task.period_end : task.deadline;
-            const isTaskOverdue = !task.completed && dueRaw && daysUntil(dueRaw) < 0;
-            const dateLabel = task.type==="period"
-              ? (task.period_start && task.period_end ? `${fmtDate(task.period_start)} – ${fmtDate(task.period_end)}` : "尚未設定期間")
-              : (task.deadline ? fmtDate(task.deadline) : "尚未設定期限");
-            return (
-            <Card key={task.id} onClick={()=>toggleExpand(task.id)}
-              style={{ padding:20, cursor:"pointer", border:`1px solid ${isSelected ? C.accentBorder : C.border}`, ...glassToggle(isSelected, C.accentLight), opacity:task.completed?0.6:1, transition:"opacity 0.15s" }}>
-              <div style={{ display:"flex", alignItems:"center", justifyContent:"space-between", gap:12, marginBottom:isOpen?16:0 }}>
-                <div style={{ display:"flex", alignItems:"center", gap:10, flex:1 }}>
-                  {/* 完成狀態 */}
-                  <button aria-label={task.completed?"標記為進行中":"標記為已完成"} onClick={(e)=>{e.stopPropagation(); updateTask(task.id,"completed",!task.completed);}}
-                    title={task.completed?"標記為進行中":"標記為已完成"}
-                    style={{ width:20, height:20, borderRadius:"50%", flexShrink:0, cursor:"pointer", padding:0,
-                      border:`2px solid ${task.completed?C.green:C.borderMid}`,
-                      background:task.completed?C.green:C.white,
-                      display:"flex", alignItems:"center", justifyContent:"center" }}>
-                    {task.completed && <Ico name="check" size={12} color="var(--on-solid)" strokeWidth={3}/>}
-                  </button>
-                  {/* Checkbox */}
-                  <div {...kbd((e)=>{e.stopPropagation(); toggleSelect(task.id);},"checkbox")} aria-checked={isSelected}
-                    style={{ width:18, height:18, borderRadius:6, flexShrink:0, cursor:"pointer",
-                      border:`2px solid ${isSelected ? C.accent : C.borderMid}`,
-                      background:isSelected ? C.accent : C.white,
-                      display:"flex", alignItems:"center", justifyContent:"center" }}>
-                    {isSelected && <span style={{ color:"var(--on-accent)", fontSize:12, lineHeight:1 }}>✓</span>}
-                  </div>
-                  <span style={{ fontSize:12, fontWeight:500, color:C.textLight, minWidth:24 }}>#{idx+1}</span>
-                  <input value={task.name} onChange={e=>updateTask(task.id,"name",e.target.value)}
-                    onClick={e=>e.stopPropagation()}
-                    placeholder="任務名稱" style={{ ...baseInput, fontSize:14, fontWeight:400, padding:"8px 12px",
-                      textDecoration:task.completed?"line-through":"none", color:task.completed?"var(--text-subtle)":C.text }}
-                    onFocus={e=>(e.target.style.borderColor=C.accent)} onBlur={e=>(e.target.style.borderColor=C.border)}/>
-                </div>
-                <div style={{ display:"flex", alignItems:"center", gap:12, flexShrink:0 }}>
-                  {/* 收合時也看得到的到期日摘要，逾期會標紅 */}
-                  <span style={{ fontSize:12, color: isTaskOverdue ? C.red : C.textLight, fontWeight:isTaskOverdue?500:400,
-                    whiteSpace:"nowrap", display:"flex", alignItems:"center", gap:4 }}>
-                    <Ico name={task.type==="period"?"repeat":"pin"} size={12} color="currentColor"/>
-                    {dateLabel}{isTaskOverdue && "（逾期）"}
-                  </span>
-                  <Ico name="chevronR" size={14} color="var(--text-subtle)"
-                    style={{ transform: isOpen ? "rotate(90deg)" : "none", transition:"transform 0.2s", flexShrink:0 }}/>
-                  <button aria-label="刪除任務" onClick={(e)=>{e.stopPropagation(); removeTask(task.id);}}
-                    style={{ background:"none", border:`1px solid ${C.border}`, borderRadius:8, padding:"5px 10px",
-                      cursor:"pointer", fontSize:13, color:C.textLight, transition:"all 0.15s", fontFamily:"inherit", flexShrink:0 }}
-                    className="hv-danger"><Ico name="trash" size={14} color="currentColor"/></button>
-                </div>
-              </div>
-
-              {isOpen && (
-              <div onClick={e=>e.stopPropagation()}>
-              <div style={{ marginBottom:14 }}>
-                <label style={{ display:"block", fontSize:11, letterSpacing:1.5, color:C.textMid, textTransform:"uppercase", marginBottom:6, fontWeight:400 }}>內容概述</label>
-                <textarea value={task.description} onChange={e=>updateTask(task.id,"description",e.target.value)}
-                  placeholder="描述任務的目標、範圍或相關說明…" rows={3}
-                  style={{ ...baseInput, resize:"vertical", minHeight:80 }}
-                  onFocus={e=>(e.target.style.borderColor=C.accent)} onBlur={e=>(e.target.style.borderColor=C.border)}/>
-              </div>
-
-              {/* Type toggle */}
-              <div style={{ marginBottom:14 }}>
-                <label style={{ display:"block", fontSize:11, letterSpacing:1.5, color:C.textMid, textTransform:"uppercase", marginBottom:8, fontWeight:400 }}>類型</label>
-                <div style={{ display:"flex", gap:8 }}>
-                  {[{ v:"deadline", ico:"pin", text:"期限" }, { v:"period", ico:"repeat", text:"週期" }].map(({ v, ico, text }) => (
-                    <button key={v} onClick={()=>updateTask(task.id,"type",v)}
-                      style={{ padding:"7px 18px", borderRadius:8, fontFamily:"inherit", fontSize:13, fontWeight:400,
-                        cursor:"pointer", transition:"all 0.15s",
-                        border:`1.5px solid ${task.type===v?C.accent:C.border}`,
-                        ...glassToggle(task.type===v, C.accent),
-                        color:task.type===v?"var(--on-accent)":C.textMid,
-                        display:"flex", alignItems:"center", gap:5 }}>
-                      <Ico name={ico} size={13} color="currentColor"/>{text}
-                    </button>
-                  ))}
-                </div>
-              </div>
-
-              {/* Date fields */}
-              {task.type==="deadline" ? (
-                <div style={{ marginBottom:14 }}>
-                  <label style={{ display:"block", fontSize:11, letterSpacing:1.5, color:C.textMid, textTransform:"uppercase", marginBottom:7, fontWeight:400 }}>截止日期</label>
-                  <input type="date" value={task.deadline||""} onChange={e=>updateTask(task.id,"deadline",e.target.value)}
-                    style={{ ...baseInput, width:"auto" }}
-                    onFocus={e=>(e.target.style.borderColor=C.amber)} onBlur={e=>(e.target.style.borderColor=C.border)}/>
-                </div>
-              ) : (
-                <div style={{ display:"grid", gridTemplateColumns:"1fr 1fr", gap:16, marginBottom:14 }}>
-                  <div>
-                    <label style={{ display:"block", fontSize:11, letterSpacing:1.5, color:C.green, textTransform:"uppercase", marginBottom:7, fontWeight:400 }}>開始日期</label>
-                    <input type="date" value={task.period_start||""} onChange={e=>updateTask(task.id,"period_start",e.target.value)}
-                      style={{ ...baseInput, borderColor:C.border, background:C.greenLight }}
-                      onFocus={e=>(e.target.style.borderColor=C.green)} onBlur={e=>(e.target.style.borderColor=C.border)}/>
-                  </div>
-                  <div>
-                    <label style={{ display:"block", fontSize:11, letterSpacing:1.5, color:C.purple, textTransform:"uppercase", marginBottom:7, fontWeight:400 }}>結束日期</label>
-                    <input type="date" value={task.period_end||""} onChange={e=>updateTask(task.id,"period_end",e.target.value)}
-                      style={{ ...baseInput, borderColor:C.border, background:C.purpleLight }}
-                      onFocus={e=>(e.target.style.borderColor=C.purple)} onBlur={e=>(e.target.style.borderColor=C.border)}/>
-                  </div>
-                  {task.period_start && task.period_end && task.period_end < task.period_start && (
-                    <div style={{ gridColumn:"1/-1", padding:"8px 12px", background:"var(--red-light)", border:`1px solid ${C.red}44`, borderRadius:8, fontSize:12, color:C.red }}>
-                      ⚠️ 結束日期不能早於開始日期
-                    </div>
-                  )}
-                </div>
-              )}
-
-              {/* URL */}
-              <div>
-                <label style={{ display:"block", fontSize:11, letterSpacing:1.5, color:C.textMid, textTransform:"uppercase", marginBottom:7, fontWeight:400 }}>相關連結（選填）</label>
-                <input type="url" value={task.url||""} onChange={e=>updateTask(task.id,"url",e.target.value)}
-                  placeholder="https://…" style={baseInput}
-                  onFocus={e=>(e.target.style.borderColor=C.accent)} onBlur={e=>(e.target.style.borderColor=C.border)}/>
-                {task.url && !task.url.startsWith("http") && <div style={{ marginTop:5, fontSize:12, color:C.red }}>⚠️ 請確認連結以 http 或 https 開頭</div>}
-                {task.url && task.url.startsWith("http") && (
-                  <a href={task.url} target="_blank" rel="noreferrer"
-                    style={{ display:"inline-flex", alignItems:"center", gap:4, marginTop:8,
-                      fontSize:12, color:C.accentText, textDecoration:"none", fontWeight:400 }}>↗ 開啟連結</a>
-                )}
-              </div>
-
-              {/* 客戶可見度 toggle */}
-              <div style={{ marginTop:18, paddingTop:16, borderTop:`1px solid ${C.border}`,
-                display:"flex", alignItems:"center", justifyContent:"space-between" }}>
-                <div>
-                  <div style={{ fontSize:12, fontWeight:400, color:C.text }}>對客戶公開</div>
-                  <div style={{ fontSize:12, color:C.textLight, marginTop:2 }}>
-                    {task.is_internal ? "僅限內部可見" : "客戶端儀表可見"}
-                  </div>
-                </div>
-                <button role="switch" aria-checked={!task.is_internal} aria-label="對客戶公開"
-                  onClick={() => updateTask(task.id, "is_internal", !task.is_internal)}
-                  style={{
-                    position:"relative", width:44, height:24, borderRadius:12, border:"none",
-                    background: task.is_internal ? C.borderMid : C.green,
-                    cursor:"pointer", transition:"background 0.2s", flexShrink:0,
-                  }}>
-                  <div style={{
-                    position:"absolute", top:3, left: task.is_internal ? 3 : 23,
-                    width:18, height:18, borderRadius:"50%", background:"#fff",
-                    transition:"left 0.2s", boxShadow:"0 1px 3px rgba(0,0,0,0.2)",
-                  }}/>
-                </button>
-              </div>
-              </div>
-              )}
-            </Card>
-            );
-          })}
-        </div>
       )}
     </div>
   );
@@ -4425,9 +4102,9 @@ const ProjectDetail = ({ project, isNew, onUpdate, onBack, onDelete, allPics, se
   const totalPct   = totalItems===0 ? 0 : Math.round(((basicCount+acaCount+tmspCount+faqCount+b2Count+gwCount)/totalItems)*100);
 
   // Steps: 0=info, 1=batch1, 2=batch2, 3=jira, 4=tasks, 5=overview, 6=schedule（時程 Phase 1a 預覽；1b 起取代 4）
-  const STEPS = ["專案資訊","第一批資料","第二批資料","Jira 子任務","任務紀錄","總覽","時程"];
+  const STEPS = ["專案資訊","第一批資料","第二批資料","Jira 子任務","時程","總覽"];
   // 每個分頁對應的 SVG icon（原本是圓圈編號，數字在圓圈裡視覺偏下，換成 icon 就沒有這個問題）
-  const STEP_ICONS = ["building","clipboardList","layers","checkSquare","calendar","grid","gantt"];
+  const STEP_ICONS = ["building","clipboardList","layers","checkSquare","gantt","grid"];
 
   const LockScreen = ({ msg }) => (
     <div style={{ textAlign:"center", padding:"60px 0", color:C.textLight }}>
@@ -4495,7 +4172,7 @@ const ProjectDetail = ({ project, isNew, onUpdate, onBack, onDelete, allPics, se
         })}
       </div>
 
-      <div style={{ maxWidth:step===6?1280:820, margin:"0 auto", padding:"32px 32px 80px" }}>
+      <div style={{ maxWidth:step===4?1280:820, margin:"0 auto", padding:"32px 32px 80px" }}>
 
         {/* Step 0: 專案資訊 */}
         {step===0 && (
@@ -5001,21 +4678,16 @@ const ProjectDetail = ({ project, isNew, onUpdate, onBack, onDelete, allPics, se
             accessToken={session?.access_token}/>
         )}
 
-        {/* Step 4: 任務紀錄 */}
+        {/* Step 4: 時程（邏輯在 src/schedule/；2026-12-08 取代原本的「任務紀錄」） */}
         {step===4&&(
-          <TasksTab projectId={project.id} tasks={tasks} onTasksChange={setTasks}/>
+          <SchedulePage db={sb} projectId={project.id} glass={GLASS}
+            region={info.region==="其他"?(info.regionOther||""):info.region} info={info} tasks={tasks}
+            onTasksChange={setTasks} confirm={askConfirm} useEsc={useEscClose}/>
         )}
         {step===4&&(
           <div style={{ marginTop:24 }}>
             <NavRow onBack={()=>setStep(3)} onNext={()=>setStep(5)} nextLabel="查看總覽 →" nextColor={C.accent}/>
           </div>
-        )}
-
-        {/* Step 6: 時程（Phase 1b：可編輯；邏輯在 src/schedule/；任務紀錄驗收後由此取代） */}
-        {step===6&&(
-          <SchedulePage db={sb} projectId={project.id} glass={GLASS}
-            region={info.region==="其他"?(info.regionOther||""):info.region} info={info} tasks={tasks}
-            onTasksChange={setTasks} confirm={askConfirm} useEsc={useEscClose}/>
         )}
 
         {/* Step 5: 總覽 */}
@@ -5317,7 +4989,7 @@ const ProjectDetail = ({ project, isNew, onUpdate, onBack, onDelete, allPics, se
               <div style={{ ...GLASS,
                 border:`1px solid ${C.border}`, borderRadius:16, padding:18, marginBottom:24,
                 boxShadow:`var(--shadow), ${RIM}` }}>
-                <div style={{ fontSize:11, letterSpacing:1.5, color:C.accentText, textTransform:"uppercase", marginBottom:14, fontWeight:500 }}>任務紀錄（{tasks.length} 項）</div>
+                <div style={{ fontSize:11, letterSpacing:1.5, color:C.accentText, textTransform:"uppercase", marginBottom:14, fontWeight:500 }}>時程項目（{tasks.length} 項）</div>
                 <div style={{ display:"flex", flexDirection:"column", gap:10 }}>
                   {tasks.map((task,idx)=>(
                     <div key={task.id} style={{ padding:"12px 14px", background:C.bg, borderRadius:8, border:`1px solid ${C.border}` }}>

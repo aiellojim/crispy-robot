@@ -496,7 +496,7 @@ export default function SchedulePage({ db, projectId, region, info, tasks, glass
         <div>
           <h2 style={{ fontSize: 20, fontWeight: 500, color: "var(--text)", margin: "0 0 4px" }}>時程</h2>
           <p style={{ fontSize: 13, color: "var(--text-canvas)", margin: 0 }}>
-            點一下編輯，拖曳移動、拖兩端調整長度；資料與「任務紀錄」相同，專案資訊的日期為唯讀
+            點一下編輯，拖曳移動、拖兩端調整長度；專案資訊的日期為唯讀
             {regionLabel && <span> · 工作日曆：{regionLabel}</span>}
           </p>
         </div>

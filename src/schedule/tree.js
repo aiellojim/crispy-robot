@@ -2,7 +2,7 @@
 // 純函式、無相依，前端各處（時程分頁、之後的匯出）共用同一份規則。
 //
 // tasks 表的日期欄位沿用舊結構：milestone 用 deadline，task／phase 用 period_start／period_end。
-// kind 欄位在舊程式（行事曆頁、任務紀錄）新增的列是 NULL，這裡依 type 推導：
+// kind 欄位在舊程式（行事曆頁、舊版任務紀錄分頁）新增的列是 NULL，這裡依 type 推導：
 //   type = 'period' → task；其餘 → milestone。
 
 const ISO = /^\d{4}-\d{2}-\d{2}$/;
@@ -33,7 +33,7 @@ export function normalizeTask(t) {
   }
   const completed = !!t.completed;
   const raw = Number(t.progress);
-  // completed 是「完成」的唯一真值（任務紀錄也用它）；未完成時進度最多 99，避免兩邊對不上
+  // completed 是「完成」的唯一真值（舊版任務紀錄分頁也是這樣）；未完成時進度最多 99，避免兩邊對不上
   const progress = completed ? 100 : Number.isFinite(raw) ? Math.max(0, Math.min(99, Math.round(raw))) : 0;
   return {
     id: t.id,
