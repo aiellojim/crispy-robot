@@ -11,6 +11,7 @@ import { normalizeTask, buildRows, statusOf, projectDateItems } from "./tree.js"
 import { ZOOMS, computeRange, dayIndex, monthSegments, weekTicks, uncoveredYears, localTodayIso } from "./layout.js";
 import { normalizeDep, evaluateDeps, diffDeps, downstreamIds } from "./graph.js";
 import { planCascade } from "./cascade.js";
+import { impactOf } from "./impact.js";
 import { routeFS, toPath, arrowHead } from "./arrows.js";
 import { newForm, formFromTask, buildDbRow, toStateTask, nextSortOrder, moveSibling, planDrag, patchOf, undoPatchOf, statePatch } from "./taskModel.js";
 import TaskEditor from "./TaskEditor.jsx";
@@ -43,6 +44,11 @@ export default function SchedulePage({ db, projectId, region, info, tasks, glass
   const [zoom, setZoom] = useState("week");
   const [editor, setEditor] = useState(null); // { mode: "new" | "edit", form }
   const [hoverId, setHoverId] = useState(null);
+  // 影響分析（2c）：點左側列的小圖示選一個項目，高亮它的所有下游；換專案時自動取消
+  const [impactSel, setImpactSel] = useState({ key: "", id: null });
+  const impactId = impactSel.key === projectId ? impactSel.id : null;
+  const [impactOpen, setImpactOpen] = useState(false); // 摘要列的延後清單：每次重新選取都先收合
+  const setImpactId = (id) => { setImpactSel({ key: projectId, id }); setImpactOpen(false); };
   const [exporting, setExporting] = useState(false);
   const calKey = `${region || ""}|${projectId}`;
   const [calState, setCalState] = useState({ key: "", status: "loading", regionRows: [], projectRows: [], error: "" });
@@ -166,6 +172,14 @@ export default function SchedulePage({ db, projectId, region, info, tasks, glass
     for (const e of depEval) if (e.status === "violated") m.set(e.dep.succ, [...(m.get(e.dep.succ) ?? []), e]);
     return m;
   }, [depEval]);
+
+  const impact = useMemo(
+    () => (impactId && dep.status === "ready" ? impactOf({ id: impactId, items, deps: depRows, cal: calendar, today }) : null),
+    [impactId, dep.status, items, depRows, calendar, today],
+  );
+  const hasDown = useMemo(() => new Set(depRows.map((d) => d.pred)), [depRows]); // 有後續項目的才顯示圖示
+  const impactMove = useMemo(() => new Map((impact?.moves ?? []).map((m) => [m.id, m])), [impact]);
+  useEsc(() => setImpactId(null), !!impact);
 
   // 進入、換縮放時把今天捲到左側欄右邊一點的位置
   const lastStart = useRef(null);
@@ -521,7 +535,8 @@ export default function SchedulePage({ db, projectId, region, info, tasks, glass
         onMouseEnter={it.derived ? undefined : () => setHoverId(it.id)} onMouseLeave={it.derived ? undefined : () => setHoverId(null)}
         style={{ height: x.h, display: "grid", gridTemplateColumns: `1fr ${COL_DATE}px ${COL_WD}px`, alignItems: "center",
           padding: "0 10px", borderBottom: "1px solid var(--border)", fontSize: 13, boxSizing: "border-box",
-          cursor: it.derived ? "default" : "pointer", background: hoverId === it.id ? "var(--row-hover)" : "transparent" }}>
+          cursor: it.derived ? "default" : "pointer", opacity: impact && !impact.members.has(it.id) ? 0.4 : 1,
+          background: hoverId === it.id ? "var(--row-hover)" : impact?.members.has(it.id) ? "var(--accent-light)" : "transparent" }}>
         <div style={{ display: "flex", alignItems: "center", gap: 6, minWidth: 0, paddingLeft: row.depth * 16 }}>
           <span style={{ fontSize: 9, flexShrink: 0, color: it.derived ? "var(--purple)" : st ? STATUS[st].color : "var(--text-subtle)" }}>{marker}</span>
           <span style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", minWidth: 0,
@@ -531,10 +546,30 @@ export default function SchedulePage({ db, projectId, region, info, tasks, glass
             <span style={{ fontSize: 10, flexShrink: 0, padding: "1px 6px", borderRadius: 10, background: "var(--accent-light)", color: "var(--accent-text)" }}>客戶可見</span>
           )}
           {it.pic && <span style={{ fontSize: 10, flexShrink: 0, color: "var(--text-subtle)" }}>{it.pic}</span>}
+          {impactMove.has(it.id) && (
+            <span style={{ fontSize: 10, flexShrink: 0, padding: "1px 6px", borderRadius: 10, background: "var(--accent)", color: "var(--on-accent)", fontFamily: mono }}>+{impactMove.get(it.id).shiftWd}</span>
+          )}
           {violatedBySucc.has(it.id) && (
             <span style={{ fontSize: 10, flexShrink: 0, padding: "1px 6px", borderRadius: 10, background: "var(--red-light)", color: "var(--red)" }}
               title={violatedBySucc.get(it.id).map((e) => `起日早於前置任務「${itemName.get(e.dep.pred) ?? ""}」完成後的最早可開始日 ${e.earliest}（早了 ${e.slipWd} 個工作日）`).join("\n")}>早於前置</span>
           )}
+          {!it.derived && hasDown.has(it.id) && (() => {
+            const on = impactId === it.id;
+            return (
+              <button type="button" aria-label="顯示影響範圍" aria-pressed={on}
+                onClick={(e) => { e.stopPropagation(); setImpactId(on ? null : it.id); }}
+                onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") e.stopPropagation(); }} /* Enter 不能傳到列（會開編輯）；Esc 要能傳到 window */
+                style={{ marginLeft: "auto", flexShrink: 0, width: 22, height: 22, padding: 0, display: "inline-flex", alignItems: "center", justifyContent: "center",
+                  borderRadius: 6, border: "none", cursor: "pointer", fontFamily: "inherit",
+                  background: on ? "var(--accent)" : "transparent", color: on ? "var(--on-accent)" : "var(--text-subtle)",
+                  opacity: on || hoverId === it.id ? 1 : 0.4 }}>
+                <svg width="14" height="14" viewBox="0 0 14 14" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round">
+                  <circle cx="3" cy="7" r="1.7" fill="currentColor" stroke="none"/><circle cx="11" cy="3" r="1.7"/><circle cx="11" cy="11" r="1.7"/>
+                  <path d="M4.6 6.3 9.5 3.6M4.6 7.7 9.5 10.4"/>
+                </svg>
+              </button>
+            );
+          })()}
         </div>
         <span style={{ fontFamily: mono, fontSize: 11, color: row.start ? "var(--text-mid)" : "var(--text-subtle)", whiteSpace: "nowrap" }}
           title={row.start ? `${row.start}${row.end && row.end !== row.start ? ` → ${row.end}` : ""}${row.rolled ? "（由子項目彙總）" : ""}` : undefined}>
@@ -600,6 +635,9 @@ export default function SchedulePage({ db, projectId, region, info, tasks, glass
     }
   }
 
+  // 影響分析：不在範圍內的淡化，範圍內的加外框（選取的較粗）
+  const dimOf = (id) => (impact && !impact.members.has(id) ? 0.28 : 1);
+  const ringOf = (id) => (!impact ? undefined : id === impact.id ? "0 0 0 2px var(--accent)" : impact.downstream.has(id) ? "0 0 0 1.5px var(--accent)" : undefined);
   const bars = itemRows.map(({ row, y, h }) => {
     const it = row.item;
     if (!row.start || !row.end) return null;
@@ -614,7 +652,7 @@ export default function SchedulePage({ db, projectId, region, info, tasks, glass
         <div key={it.id} title={tip} data-drag={it.derived ? undefined : `${it.id}|move`}
           style={{ position: "absolute", left: i0 * px + px / 2 - 7, top: y + (h - 14) / 2, width: 14, height: 14, touchAction: "none",
             boxSizing: "border-box", transform: "rotate(45deg)", border: `2px solid ${color}`, borderRadius: 2, cursor: it.derived ? "default" : "grab",
-            background: it.derived ? "var(--surface)" : color, opacity: past ? 0.5 : 1, zIndex: 3 }}/>
+            background: it.derived ? "var(--surface)" : color, opacity: (past ? 0.5 : 1) * dimOf(it.id), boxShadow: ringOf(it.id), zIndex: 3 }}/>
       );
     }
     const left = i0 * px, width = Math.max(px, (i1 - i0 + 1) * px);
@@ -622,7 +660,7 @@ export default function SchedulePage({ db, projectId, region, info, tasks, glass
       const c = "var(--text-mid)";
       return (
         <div key={it.id} title={tip} data-drag={`${it.id}|move`}
-          style={{ position: "absolute", left, top: y + h / 2 - 3, width, height: 6, background: c, opacity: 0.75, borderRadius: 2, zIndex: 3, cursor: "grab", touchAction: "none" }}>
+          style={{ position: "absolute", left, top: y + h / 2 - 3, width, height: 6, background: c, opacity: 0.75 * dimOf(it.id), borderRadius: 2, zIndex: 3, cursor: "grab", touchAction: "none" }}>
           {/* 階段本身比細，加一層透明的大一點的抓取區，比較好點 */}
           <div style={{ position: "absolute", left: 0, right: 0, top: -9, bottom: -9 }}/>
           <div style={{ position: "absolute", left: 0, top: -3, width: 2, height: 12, background: c }}/>
@@ -633,7 +671,7 @@ export default function SchedulePage({ db, projectId, region, info, tasks, glass
     return (
       <div key={it.id} title={tip} data-drag={`${it.id}|move`}
         style={{ position: "absolute", left, top: y + (h - 18) / 2, width, height: 18, boxSizing: "border-box", touchAction: "none",
-          border: `1px solid ${color}`, borderRadius: 4, overflow: "hidden", zIndex: 3, cursor: "grab" }}>
+          border: `1px solid ${color}`, borderRadius: 4, overflow: "hidden", zIndex: 3, cursor: "grab", opacity: dimOf(it.id), boxShadow: ringOf(it.id) }}>
         <div style={{ position: "absolute", inset: 0, background: color, opacity: STATUS[st].track }}/>
         <div style={{ position: "absolute", left: 0, top: 0, bottom: 0, width: `${it.progress}%`, background: color }}/>
         <div data-drag={`${it.id}|start`} style={{ position: "absolute", left: 0, top: 0, bottom: 0, width: Math.max(3, Math.min(7, width / 3)), cursor: "ew-resize", zIndex: 2 }}/>
@@ -651,14 +689,28 @@ export default function SchedulePage({ db, projectId, region, info, tasks, glass
     const x2 = sMs ? dayIndex(range, s.row.start) * px + px / 2 - 9 : dayIndex(range, s.row.start) * px;
     const pts = routeFS({ x1, y1: p.y + p.h / 2, x2, y2: s.y + s.h / 2, rowH: ROW_H, gap: Math.min(10, Math.max(4, px * 0.45)) });
     const bad = e.status === "violated";
-    const c = bad ? "var(--red)" : "var(--text-mid)";
+    const inImp = !!impact?.edgeIds.has(e.dep.id);
+    const c = bad ? "var(--red)" : inImp ? "var(--accent)" : "var(--text-mid)";
     const last = pts[pts.length - 1];
     return (
-      <g key={e.dep.id} style={{ opacity: bad ? 1 : 0.75 }}>
-        <path d={toPath(pts)} fill="none" strokeWidth={bad ? 1.6 : 1.2} strokeLinejoin="round" style={{ stroke: c }}/>
+      <g key={e.dep.id} style={{ opacity: impact ? (inImp ? 1 : 0.15) : bad ? 1 : 0.75 }}>
+        <path d={toPath(pts)} fill="none" strokeWidth={bad || inImp ? 1.7 : 1.2} strokeLinejoin="round" style={{ stroke: c }}/>
         <polygon points={arrowHead(last[0], last[1])} style={{ fill: c }}/>
       </g>
     );
+  });
+
+  // 影響分析：逾期任務假設今天完成後，延後項目的預計位置（虛線外框，不攔截滑鼠）
+  const ghosts = !impact ? [] : impact.moves.flatMap((m) => {
+    const pl = place.get(m.id);
+    if (!pl) return [];
+    const i0 = dayIndex(range, m.to.start), i1 = dayIndex(range, m.to.end);
+    if (i0 >= range.days) return [];
+    const common = { position: "absolute", pointerEvents: "none", zIndex: 3, boxSizing: "border-box", border: "1.5px dashed var(--accent)", background: "var(--accent-light)" };
+    if (m.kind === "milestone") {
+      return [<div key={`gh${m.id}`} style={{ ...common, left: i0 * px + px / 2 - 7, top: pl.y + (pl.h - 14) / 2, width: 14, height: 14, transform: "rotate(45deg)", borderRadius: 2 }}/>];
+    }
+    return [<div key={`gh${m.id}`} style={{ ...common, left: i0 * px, top: pl.y + (pl.h - 18) / 2, width: Math.max(px, (Math.min(i1, range.days - 1) - i0 + 1) * px), height: 18, borderRadius: 4 }}/>];
   });
 
   // 拖曳中：在項目旁邊顯示新日期與工作日數
@@ -687,7 +739,7 @@ export default function SchedulePage({ db, projectId, region, info, tasks, glass
     if (r) beginDrag(e, r.row, mode);
   };
   const body = (
-    <div onPointerDown={onBodyDown} style={{ position: "relative", height: bodyH }}>
+    <div onPointerDown={onBodyDown} onClick={(e) => { if (impactId && !e.target.closest?.("[data-drag]")) setImpactId(null); }} style={{ position: "relative", height: bodyH }}>
       {shade}
       {model.map((x, i) => (
         <div key={i} style={{ position: "absolute", left: 0, right: 0, top: x.y, height: x.h, boxSizing: "border-box",
@@ -697,6 +749,7 @@ export default function SchedulePage({ db, projectId, region, info, tasks, glass
         <svg width={totalW} height={bodyH} aria-hidden="true" style={{ position: "absolute", left: 0, top: 0, pointerEvents: "none", zIndex: 2, overflow: "visible" }}>{arrows}</svg>
       )}
       {bars}
+      {ghosts}
       {dragChip}
       <div style={{ position: "absolute", left: todayIdx * px + px / 2 - 1, top: 0, bottom: 0, width: 2, background: "var(--red)", opacity: 0.75,
         pointerEvents: "none", zIndex: 4 }}/>
@@ -749,6 +802,44 @@ export default function SchedulePage({ db, projectId, region, info, tasks, glass
         </div>
       ))}
 
+      {impact && (
+        <div style={{ marginBottom: 10, border: "1px solid var(--border)", borderRadius: 10, background: "var(--surface-raised)", fontSize: 12, color: "var(--text-mid)" }}>
+          <div style={{ display: "flex", alignItems: "center", gap: 10, padding: "6px 8px 6px 12px" }}>
+            <span style={{ flex: 1, minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+              <b style={{ fontWeight: 500, color: "var(--text)" }}>「{impact.name}」</b>下游 {impact.downstream.size} 項
+              {impact.error === "cycle" ? " · 相依資料有循環，無法計算延後"
+                : impact.overdue
+                  ? (impact.moves.length ? ` · 已逾期，假設今天完成：${impact.moves.length} 項延後，最多 +${impact.maxShift} 個工作日` : " · 已逾期，假設今天完成：下游不受影響")
+                  : " · 未逾期，下游不會因它延後"}
+            </span>
+            {(impact.moves.length > 0 || impact.keptDone.length > 0) && (
+              <button type="button" aria-expanded={impactOpen} onClick={() => setImpactOpen((v) => !v)}
+                style={{ flexShrink: 0, padding: "3px 10px", borderRadius: 6, fontSize: 12, fontFamily: "inherit", cursor: "pointer", border: "1px solid var(--border)", background: "var(--surface)", color: "var(--text-mid)" }}>{impactOpen ? "收合" : "展開"}</button>
+            )}
+            <button type="button" aria-label="取消選取" onClick={() => setImpactId(null)}
+              style={{ flexShrink: 0, width: 24, height: 24, padding: 0, borderRadius: 6, fontSize: 13, lineHeight: 1, fontFamily: "inherit", cursor: "pointer", border: "none", background: "transparent", color: "var(--text-subtle)" }}>✕</button>
+          </div>
+          {impactOpen && (
+            <div style={{ maxHeight: 188, overflowY: "auto", borderTop: "1px solid var(--border)", padding: "4px 12px 8px" }}>
+              {impact.moves.map((m) => (
+                <div key={m.id} style={{ display: "flex", alignItems: "center", gap: 10, padding: "5px 0", fontSize: 12 }}>
+                  <span style={{ flex: "1 1 auto", minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", color: "var(--text)" }} title={m.name}>{m.name}</span>
+                  <span style={{ flexShrink: 0, fontFamily: mono, fontSize: 11, color: "var(--text-subtle)" }}>{fmtRange(m.from.start, m.from.end)}</span>
+                  <span aria-hidden style={{ flexShrink: 0, color: "var(--text-subtle)" }}>→</span>
+                  <span style={{ flexShrink: 0, fontFamily: mono, fontSize: 11, color: "var(--text)" }}>{fmtRange(m.to.start, m.to.end)}</span>
+                  <span style={{ flexShrink: 0, width: 62, textAlign: "right", color: "var(--accent-text)" }}>+{m.shiftWd} 工作日</span>
+                </div>
+              ))}
+              {impact.keptDone.length > 0 && (
+                <div style={{ paddingTop: 6, fontSize: 11, color: "var(--text-subtle)", lineHeight: 1.7 }}>
+                  已完成、日期不會動：{impact.keptDone.map((k) => `「${k.name}」`).join("、")}
+                </div>
+              )}
+            </div>
+          )}
+        </div>
+      )}
+
       {cal.status === "loading" ? (
         <div style={{ ...glass, border: "1px solid var(--border)", borderRadius: 12, padding: "40px 0", textAlign: "center", fontSize: 13, color: "var(--text-mid)" }}>載入工作日曆…</div>
       ) : itemRows.length === 0 ? (
@@ -781,6 +872,7 @@ export default function SchedulePage({ db, projectId, region, info, tasks, glass
           {legendItem(dia("var(--purple)", false), "專案日期")}
           {depRows.length > 0 && legendItem(<span style={{ width: 18, height: 0, borderTop: "1.5px solid var(--text-mid)", display: "inline-block" }}/>, "相依（前置 → 後續）")}
           {nViolated > 0 && legendItem(<span style={{ width: 18, height: 0, borderTop: "2px solid var(--red)", display: "inline-block" }}/>, "違反相依")}
+          {impact && impact.moves.length > 0 && legendItem(<span style={{ width: 18, height: 8, border: "1.5px dashed var(--accent)", background: "var(--accent-light)", borderRadius: 3, display: "inline-block", boxSizing: "border-box" }}/>, "假設今天完成後的預計位置")}
           {showShade && legendItem(<span style={{ width: 14, height: 10, background: "var(--text)", opacity: 0.1, display: "inline-block", borderRadius: 2 }}/>, "週末／假日")}
           {legendItem(<span style={{ width: 2, height: 12, background: "var(--red)", display: "inline-block" }}/>, "今天")}
         </div>
