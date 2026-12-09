@@ -559,7 +559,7 @@ export default function SchedulePage({ db, projectId, region, info, tasks, glass
               <button type="button" aria-label="顯示影響範圍" aria-pressed={on}
                 onClick={(e) => { e.stopPropagation(); setImpactId(on ? null : it.id); }}
                 onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") e.stopPropagation(); }} /* Enter 不能傳到列（會開編輯）；Esc 要能傳到 window */
-                style={{ marginLeft: "auto", flexShrink: 0, width: 22, height: 22, padding: 0, display: "inline-flex", alignItems: "center", justifyContent: "center",
+                style={{ marginLeft: "auto", marginRight: 10, flexShrink: 0, width: 20, height: 20, padding: 0, display: "inline-flex", alignItems: "center", justifyContent: "center",
                   borderRadius: 6, border: "none", cursor: "pointer", fontFamily: "inherit",
                   background: on ? "var(--accent)" : "transparent", color: on ? "var(--on-accent)" : "var(--text-subtle)",
                   opacity: on || hoverId === it.id ? 1 : 0.4 }}>
