@@ -1,7 +1,7 @@
 // 客戶版匯出視窗：預覽第一頁，並提供 PDF（列印）與 PNG 下載。版面規則見 exportSvg.js。
 import { useMemo, useState } from "react";
 import { createPortal } from "react-dom";
-import { MODAL_SHADOW } from "../glassFx.js";
+import ModalShell from "./ModalShell.jsx";
 import { buildExport, selectCustomerItems } from "./exportSvg.js";
 import { downloadPngs, printPdf, svgDataUrl, safeName } from "./exportFile.js";
 
@@ -31,11 +31,25 @@ export default function ExportDialog({ hotelName, items, cal, today, onClose, us
   return createPortal(
     <div onMouseDown={(e) => { if (e.target === e.currentTarget && !busy) onClose(); }}
       style={{ position: "fixed", inset: 0, zIndex: 20000, background: "rgba(0,0,0,0.45)", display: "flex", alignItems: "center", justifyContent: "center", padding: 16 }}>
-      <div role="dialog" aria-label="匯出客戶版時程"
-        style={{ width: "min(860px, 100%)", maxHeight: "92vh", overflowY: "auto", background: "var(--surface)", border: "1px solid var(--border)",
-          borderRadius: 14, boxShadow: MODAL_SHADOW, padding: 24, boxSizing: "border-box", color: "var(--text)", fontFamily: "'Noto Sans TC','Inter',sans-serif" }}>
-        <h3 style={{ margin: "0 0 6px", fontSize: 17, fontWeight: 500 }}>匯出客戶版時程</h3>
-        <p style={{ margin: "0 0 16px", fontSize: 12, lineHeight: 1.7, color: "var(--text-mid)" }}>
+      <ModalShell label="匯出客戶版時程" width={860} title="匯出客戶版時程"
+        footer={(
+          <>
+              {err && <div style={{ marginBottom: 10, fontSize: 12, color: "var(--red)" }}>{err}</div>}
+              <div style={{ display: "flex", gap: 10, alignItems: "center" }}>
+                <span style={{ flex: 1 }}/>
+                <button type="button" disabled={busy} onClick={onClose} style={btn}>關閉</button>
+                {!result.empty && (
+                  <>
+                    <button type="button" disabled={busy} onClick={doPng} style={btn} title={`${safeName(title)}.png`}>
+                      {busy ? "產生中…" : `下載 PNG${result.pageCount > 1 ? `（${result.pageCount} 張）` : ""}`}
+                    </button>
+                    <button type="button" disabled={busy} onClick={doPdf} style={primary}>匯出 PDF</button>
+                  </>
+                )}
+              </div>
+          </>
+        )}>
+        <p style={{ margin: "0 0 14px", fontSize: 12, lineHeight: 1.7, color: "var(--text-mid)" }}>
           只包含勾了「客戶可見」的項目（{visibleCount} 筆）；內部項目（{hiddenCount} 筆）、備註與負責人不會出現。
           專案資訊的上線日、批次期限不在時程項目裡，要讓客戶看到請建成里程碑並勾「客戶可見」。
         </p>
@@ -55,21 +69,7 @@ export default function ExportDialog({ hotelName, items, cal, today, onClose, us
             </div>
           </>
         )}
-
-        {err && <div style={{ marginTop: 10, fontSize: 12, color: "var(--red)" }}>{err}</div>}
-        <div style={{ display: "flex", gap: 10, alignItems: "center", marginTop: 18 }}>
-          <span style={{ flex: 1 }}/>
-          <button type="button" disabled={busy} onClick={onClose} style={btn}>關閉</button>
-          {!result.empty && (
-            <>
-              <button type="button" disabled={busy} onClick={doPng} style={btn} title={`${safeName(title)}.png`}>
-                {busy ? "產生中…" : `下載 PNG${result.pageCount > 1 ? `（${result.pageCount} 張）` : ""}`}
-              </button>
-              <button type="button" disabled={busy} onClick={doPdf} style={primary}>匯出 PDF</button>
-            </>
-          )}
-        </div>
-      </div>
+      </ModalShell>
     </div>,
     document.body,
   );

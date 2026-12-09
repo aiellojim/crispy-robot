@@ -4,9 +4,9 @@
 // 一定要 Portal：外層的毛玻璃（backdrop-filter）會讓 position:fixed 被困在父層裡。
 import { useState, useRef, useEffect } from "react";
 import { createPortal } from "react-dom";
-import { MODAL_SHADOW } from "../glassFx.js";
 import { useIme } from "../ime.js";
 import { KIND_LABEL, applyKind, applyDateEdit, validateForm, parentOptions } from "./taskModel.js";
+import ModalShell from "./ModalShell.jsx";
 import { predOptions, validatePreds, earliestStartFor } from "./graph.js";
 
 const FIELD_H = 38;
@@ -80,11 +80,32 @@ export default function TaskEditor({
   return createPortal(
     <div onMouseDown={(e) => { if (e.target === e.currentTarget && !busy) onClose(); }}
       style={{ position: "fixed", inset: 0, zIndex: 20000, background: "rgba(0,0,0,0.45)", display: "flex", alignItems: "center", justifyContent: "center", padding: 16 }}>
-      <div role="dialog" aria-label={mode === "new" ? "新增項目" : "編輯項目"}
-        style={{ width: "min(560px, 100%)", maxHeight: "92vh", overflowY: "auto", background: "var(--surface)", border: "1px solid var(--border)",
-          borderRadius: 14, boxShadow: MODAL_SHADOW, padding: 24, boxSizing: "border-box", color: "var(--text)", fontFamily: "'Noto Sans TC','Inter',sans-serif" }}>
-        <h3 style={{ margin: "0 0 18px", fontSize: 17, fontWeight: 500 }}>{mode === "new" ? "新增項目" : "編輯項目"}</h3>
+      <ModalShell label={mode === "new" ? "新增項目" : "編輯項目"} width={560} title={mode === "new" ? "新增項目" : "編輯項目"}
+        footer={(
+          <>
+              {error && <div style={{ marginBottom: 10, padding: "8px 12px", borderRadius: 8, fontSize: 12, background: "var(--red-light)", color: "var(--red)" }}>{error}</div>}
 
+              <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+                {mode === "edit" && (
+                  <>
+                    <button type="button" disabled={busy} onClick={del}
+                      style={{ ...btn, color: "var(--red)", borderColor: "var(--red)" }}>刪除</button>
+                    <button type="button" disabled={busy || !canMoveUp} onClick={() => run(() => onMove(-1))} title="同一層往上移一格"
+                      style={{ ...btn, padding: "8px 12px", opacity: canMoveUp ? 1 : 0.4 }}>↑ 上移</button>
+                    <button type="button" disabled={busy || !canMoveDown} onClick={() => run(() => onMove(1))} title="同一層往下移一格"
+                      style={{ ...btn, padding: "8px 12px", opacity: canMoveDown ? 1 : 0.4 }}>↓ 下移</button>
+                    {childCount > 0 && <span style={{ fontSize: 11, color: "var(--text-subtle)" }}>底下有 {childCount} 個項目</span>}
+                  </>
+                )}
+                <span style={{ flex: 1 }}/>
+                <button type="button" disabled={busy} onClick={onClose} style={btn}>取消</button>
+                <button type="button" disabled={busy} onClick={submit}
+                  style={{ ...btn, background: "var(--accent)", color: "var(--on-accent)", border: "1px solid var(--accent)", fontWeight: 500 }}>
+                  {saving ? "儲存中…" : "儲存"}
+                </button>
+              </div>
+          </>
+        )}>
         <div style={{ display: "flex", gap: 6, marginBottom: 16 }} role="group" aria-label="類型">
           {Object.entries(KIND_LABEL).map(([k, text]) => (
             <button key={k} type="button" onClick={() => setForm(applyKind(form, k))}
@@ -227,29 +248,7 @@ export default function TaskEditor({
           <label style={label} htmlFor="te-desc">備註</label>
           <textarea id="te-desc" rows={3} value={form.description} onChange={(e) => set("description", e.target.value)} style={{ ...field, height: "auto", padding: "8px 10px", resize: "vertical" }}/>
         </div>
-
-        {error && <div style={{ marginBottom: 12, padding: "8px 12px", borderRadius: 8, fontSize: 12, background: "var(--red-light)", color: "var(--red)" }}>{error}</div>}
-
-        <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
-          {mode === "edit" && (
-            <>
-              <button type="button" disabled={busy} onClick={del}
-                style={{ ...btn, color: "var(--red)", borderColor: "var(--red)" }}>刪除</button>
-              <button type="button" disabled={busy || !canMoveUp} onClick={() => run(() => onMove(-1))} title="同一層往上移一格"
-                style={{ ...btn, padding: "8px 12px", opacity: canMoveUp ? 1 : 0.4 }}>↑ 上移</button>
-              <button type="button" disabled={busy || !canMoveDown} onClick={() => run(() => onMove(1))} title="同一層往下移一格"
-                style={{ ...btn, padding: "8px 12px", opacity: canMoveDown ? 1 : 0.4 }}>↓ 下移</button>
-              {childCount > 0 && <span style={{ fontSize: 11, color: "var(--text-subtle)" }}>底下有 {childCount} 個項目</span>}
-            </>
-          )}
-          <span style={{ flex: 1 }}/>
-          <button type="button" disabled={busy} onClick={onClose} style={btn}>取消</button>
-          <button type="button" disabled={busy} onClick={submit}
-            style={{ ...btn, background: "var(--accent)", color: "var(--on-accent)", border: "1px solid var(--accent)", fontWeight: 500 }}>
-            {saving ? "儲存中…" : "儲存"}
-          </button>
-        </div>
-      </div>
+      </ModalShell>
     </div>,
     document.body,
   );
