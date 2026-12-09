@@ -57,6 +57,7 @@ export function normalizeTask(t) {
  * 依層級攤平成顯示順序。
  * - 同層依 sortOrder，再依輸入順序（穩定）。
  * - parent 不存在（被刪或資料異常）就當成最上層，不讓項目消失。
+ * - phase 若帶 fixedSpan（客戶版匯出用：起訖已由呼叫端算好），一律用自己的起訖，不再彙總。
  * - phase 底下只要有帶日期的後代，就以後代的最早起日／最晚終點彙總（rolled = true），忽略階段自己存的日期；
  *   底下沒有任何日期（或沒有子項目）時才用階段自己的日期。
  * - 父子循環（資料異常）不會無窮迴圈：每筆只會輸出一次，剩下的接在最後。
@@ -92,7 +93,7 @@ export function buildRows(items) {
     guard.add(id);
     const it = byId.get(id).it;
     let { s, e } = kidSpan(id, guard);
-    if (it.kind === 'phase' && s && e) return { s, e };
+    if (it.kind === 'phase' && !it.fixedSpan && s && e) return { s, e };
     if (it.start && (!s || it.start < s)) s = it.start;
     if (it.end && (!e || it.end > e)) e = it.end;
     return { s, e };
@@ -104,7 +105,7 @@ export function buildRows(items) {
       seen.add(it.id);
       const children = kids.get(it.id) ?? [];
       let start = it.start, end = it.end, rolled = false;
-      if (it.kind === 'phase' && children.length) {
+      if (it.kind === 'phase' && children.length && !it.fixedSpan) {
         const r = kidSpan(it.id, new Set([it.id]));
         if (r.s && r.e) { start = r.s; end = r.e; rolled = true; }
       }

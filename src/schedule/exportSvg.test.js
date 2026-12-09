@@ -157,3 +157,38 @@ test('箭頭：跨頁的相依不畫、計入 arrowSkipped；同頁的照畫；�
   assert.equal(arrowPaths(r.pages[0]).length, 1);
   assert.equal(r.pages.slice(1).reduce((n, s) => n + arrowPaths(s).length, 0), 0);
 });
+
+test('客戶可見的階段：子任務全是內部也要有彙總條，日期含內部項目、名稱不外露', () => {
+  const items = [
+    mk({ id: 'ph', name: '設定與開發', kind: 'phase', is_internal: false, sort_order: 1 }),
+    mk({ id: 'h1', name: 'HIDDEN 建立後台', parent_id: 'ph', is_internal: true, period_start: '2026-12-08', period_end: '2026-12-14', sort_order: 1 }),
+    mk({ id: 'h2', name: 'HIDDEN 正式分機', parent_id: 'ph', is_internal: true, period_start: '2026-12-21', period_end: '2026-12-29', sort_order: 2 }),
+    mk({ id: 'v', name: '正式上線', type: 'deadline', deadline: '2027-01-15', is_internal: false, sort_order: 2 }),
+  ];
+  const sel = selectCustomerItems(items);
+  assert.deepEqual(sel.map((i) => i.id).sort(), ['ph', 'v']);
+  const ph = sel.find((i) => i.id === 'ph');
+  assert.equal(ph.start, '2026-12-08'); assert.equal(ph.end, '2026-12-29'); assert.equal(ph.fixedSpan, true);
+  const r = run(items);
+  assert.equal(r.rowCount, 2);
+  const svg = r.pages[0];
+  assert.ok(svg.includes('設定與開發') && svg.includes('2026-12-08') && svg.includes('2026-12-29')); // 階段列的起訖日（含內部項目的範圍）
+  assert.ok(!svg.includes('HIDDEN') && !svg.includes('TBD')); // 階段有條，不會顯示 TBD
+});
+
+test('客戶可見的階段：部分子項可見時，日期仍取全部後代（可見子項之外的更晚日期也算）', () => {
+  const items = [
+    mk({ id: 'ph', name: '設定與開發', kind: 'phase', is_internal: false, sort_order: 1 }),
+    mk({ id: 'a', name: '可見子項', parent_id: 'ph', is_internal: false, period_start: '2026-12-08', period_end: '2026-12-10', sort_order: 1 }),
+    mk({ id: 'b', name: 'HIDDEN 較晚', parent_id: 'ph', is_internal: true, period_start: '2026-12-21', period_end: '2026-12-22', sort_order: 2 }),
+  ];
+  const ph = selectCustomerItems(items).find((i) => i.id === 'ph');
+  assert.equal(ph.start, '2026-12-08'); assert.equal(ph.end, '2026-12-22');
+  assert.ok(!run(items).pages[0].includes('HIDDEN'));
+});
+
+test('客戶可見的階段：底下完全沒日期時沿用階段自己的（沒有就不畫條）', () => {
+  const items = [mk({ id: 'ph', name: '空階段', kind: 'phase', is_internal: false }), mk({ id: 'h', name: 'HIDDEN', parent_id: 'ph', is_internal: true })];
+  const ph = selectCustomerItems(items).find((i) => i.id === 'ph');
+  assert.equal(ph.start, null); assert.equal(ph.fixedSpan, undefined);
+});

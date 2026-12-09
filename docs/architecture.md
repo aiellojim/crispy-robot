@@ -52,11 +52,12 @@ Phase 2a–2d（相依、自動順延、影響分析、匯出箭頭）完成，2
   | `arrows.js` | 相依箭頭的折線路徑 `routeFS`、`toPath`、`arrowHead`（時程頁與匯出共用） |
   | `cascade.js` | 自動順延計算 `planCascade`（純函式） |
   | `impact.js` | 影響分析 `impactOf`（純函式，沿用 `planCascade`） |
+  | `template.js` + `templates/*.json` | 標準範本引擎（3a，純函式）：`validateTemplate`、`expandTemplates`（依產品／串接選模組、相同編號合併、階段名稱前置展開、被略過模組前置接力）、`scheduleForward`（kick-off → 最早上線日、關鍵路徑）、`scheduleBackward`（上線日 → 最晚 kick-off、可行性）、`toTaskRows`／`planTemplate`（輸出給 3b 寫入）。範本檔由 `scripts/template_xlsx_to_json.py` 從填寫表轉出；填寫表在 `docs/templates/` |
   | `ModalShell.jsx` | 時程各視窗共用外框：標題與頁尾固定，內容區自己捲動（捲軸不貼圓角） |
   | `ShiftPreview.jsx` | 順延預覽視窗（原日期 → 新日期、順延工作日數） |
   | `TaskEditor.jsx` | 新增／編輯視窗（單行輸入欄固定高 38px） |
   | `SchedulePage.jsx` | 分頁本體：表格＋時間軸、縮放、拖曳、順延與影響分析、復原提示、匯出入口 |
-  | `exportSvg.js` | 客戶版版面（純函式，A3 橫向 SVG）、客戶可見過濾、匯出箭頭 |
+  | `exportSvg.js` | 客戶版版面（純函式，A3 橫向 SVG）、客戶可見過濾（客戶可見的階段，起訖用底下全部項目含內部的範圍彙總，只外露日期）、匯出箭頭 |
   | `exportFile.js`／`ExportDialog.jsx` | PNG（2 倍）與 PDF（隱藏 iframe 列印）輸出、預覽視窗 |
 - **拖曳**：移動量以日曆天算、落點依方向對齊工作日；任務移動保持工作日數；階段拖動＝底下有日期的項目整批平移相同工作日。
   bar 以 `data-drag="id|mode"` 標記、由外層單一 `onPointerDown` 事件委派（直接把 ref 傳進 bar 的 handler 會觸發 `react-hooks/refs` lint 錯誤）。

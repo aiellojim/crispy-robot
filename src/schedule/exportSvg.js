@@ -63,9 +63,12 @@ export function wrapText(str, fs, maxW, maxLines) {
 /**
  * 挑出客戶可見的項目（輸入是 normalizeTask 後的項目，輸出可直接丟給 buildRows）。
  * 內部階段只當標題保留時，自己的日期清掉，避免外露。
+ * 客戶可見的階段：起訖用底下「全部」後代（含客戶看不到的）彙總，只外露日期範圍，不外露內部項目的名稱或內容；
+ * 這樣階段底下的子任務都設為內部時，階段仍然有時間條，且階段條不會比實際工作短。
  */
 export function selectCustomerItems(items) {
   const byId = new Map(items.map((it) => [it.id, it]));
+  const fullSpan = new Map(buildRows(items).map((r) => [r.item.id, r])); // 含內部項目的完整彙總（只取日期）
   const keep = new Set();
   const asHeader = new Set();
   for (const it of items) {
@@ -86,6 +89,10 @@ export function selectCustomerItems(items) {
     .map((it) => {
       const o = { ...it };
       if (asHeader.has(it.id) && it.isInternal) { o.start = null; o.end = null; }
+      else if (it.kind === 'phase' && !it.isInternal) {
+        const f = fullSpan.get(it.id);
+        if (f?.start && f?.end) { o.start = f.start; o.end = f.end; o.fixedSpan = true; }
+      }
       // 上層不在保留清單裡（內部任務底下的客戶可見項目）→ 當最上層
       if (o.parentId && !keep.has(o.parentId)) o.parentId = null;
       return o;

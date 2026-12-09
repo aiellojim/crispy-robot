@@ -1,0 +1,412 @@
+{
+  "id": "aca",
+  "name": "ACA 標準時程",
+  "version": 1,
+  "kickoffId": "CORE01",
+  "goLiveId": "CORE04",
+  "stages": [
+    {
+      "name": "啟動",
+      "customerVisible": true
+    },
+    {
+      "name": "資料收集",
+      "customerVisible": true
+    },
+    {
+      "name": "設定與開發",
+      "customerVisible": true
+    },
+    {
+      "name": "串接",
+      "customerVisible": true
+    },
+    {
+      "name": "測試與 UAT",
+      "customerVisible": true
+    },
+    {
+      "name": "上線",
+      "customerVisible": true
+    }
+  ],
+  "items": [
+    {
+      "id": "CORE01",
+      "module": "核心",
+      "stage": "啟動",
+      "name": "專案啟動（Kick-off）",
+      "kind": "milestone",
+      "days": null,
+      "preds": [],
+      "owner": "Aiello",
+      "customerVisible": true,
+      "condition": null,
+      "note": ""
+    },
+    {
+      "id": "ACA01",
+      "module": "ACA",
+      "stage": "資料收集",
+      "name": "基礎設定（轉接情境與歡迎詞）",
+      "kind": "task",
+      "days": 5,
+      "preds": [
+        {
+          "ref": "CORE01",
+          "lag": 0
+        }
+      ],
+      "owner": "客戶",
+      "customerVisible": true,
+      "condition": null,
+      "note": "資料收集兩項同一天開始"
+    },
+    {
+      "id": "ACA02",
+      "module": "ACA",
+      "stage": "資料收集",
+      "name": "FAQ（KMS 及後端設定）",
+      "kind": "task",
+      "days": 5,
+      "preds": [
+        {
+          "ref": "CORE01",
+          "lag": 0
+        }
+      ],
+      "owner": "客戶",
+      "customerVisible": true,
+      "condition": null,
+      "note": "資料收集兩項同一天開始"
+    },
+    {
+      "id": "ACA03",
+      "module": "ACA",
+      "stage": "設定與開發",
+      "name": "建立飯店後台",
+      "kind": "task",
+      "days": 5,
+      "preds": [
+        {
+          "ref": "資料收集",
+          "lag": 0
+        }
+      ],
+      "owner": "Aiello",
+      "customerVisible": false,
+      "condition": null,
+      "note": "階段內五項同一天開始"
+    },
+    {
+      "id": "ACA04",
+      "module": "ACA",
+      "stage": "設定與開發",
+      "name": "KMS 使用者權限設定",
+      "kind": "task",
+      "days": 5,
+      "preds": [
+        {
+          "ref": "資料收集",
+          "lag": 0
+        }
+      ],
+      "owner": "Aiello",
+      "customerVisible": false,
+      "condition": null,
+      "note": "階段內五項同一天開始"
+    },
+    {
+      "id": "ACA05",
+      "module": "ACA",
+      "stage": "設定與開發",
+      "name": "ACA 基礎設定（測試用分機）",
+      "kind": "task",
+      "days": 5,
+      "preds": [
+        {
+          "ref": "資料收集",
+          "lag": 0
+        }
+      ],
+      "owner": "Aiello",
+      "customerVisible": false,
+      "condition": null,
+      "note": "階段內五項同一天開始"
+    },
+    {
+      "id": "ACA06",
+      "module": "ACA",
+      "stage": "設定與開發",
+      "name": "ACA 基礎設定（正式分機）",
+      "kind": "task",
+      "days": 5,
+      "preds": [
+        {
+          "ref": "串接",
+          "lag": 0
+        }
+      ],
+      "owner": "Aiello",
+      "customerVisible": false,
+      "condition": null,
+      "note": "PBX 設定完成後才進行；仍歸在設定與開發階段，所以階段的彙總條會延伸到這一項結束"
+    },
+    {
+      "id": "ACA07",
+      "module": "ACA",
+      "stage": "設定與開發",
+      "name": "ACA 語音開單設定",
+      "kind": "task",
+      "days": 5,
+      "preds": [
+        {
+          "ref": "資料收集",
+          "lag": 0
+        }
+      ],
+      "owner": "Aiello",
+      "customerVisible": false,
+      "condition": null,
+      "note": "階段內五項同一天開始"
+    },
+    {
+      "id": "PBX01",
+      "module": "串接-PBX",
+      "stage": "串接",
+      "name": "與交換機廠商確認對接資訊",
+      "kind": "task",
+      "days": 5,
+      "preds": [
+        {
+          "ref": "ACA03",
+          "lag": 0
+        },
+        {
+          "ref": "ACA04",
+          "lag": 0
+        },
+        {
+          "ref": "ACA05",
+          "lag": 0
+        },
+        {
+          "ref": "ACA07",
+          "lag": 0
+        }
+      ],
+      "owner": "Aiello / 廠商",
+      "customerVisible": true,
+      "condition": null,
+      "note": "與第一輪 UAT 同一天開始"
+    },
+    {
+      "id": "PBX02",
+      "module": "串接-PBX",
+      "stage": "串接",
+      "name": "PBX 對接設定與測試",
+      "kind": "task",
+      "days": 5,
+      "preds": [
+        {
+          "ref": "ACA03",
+          "lag": 0
+        },
+        {
+          "ref": "ACA04",
+          "lag": 0
+        },
+        {
+          "ref": "ACA05",
+          "lag": 0
+        },
+        {
+          "ref": "ACA07",
+          "lag": 0
+        }
+      ],
+      "owner": "Aiello / 廠商",
+      "customerVisible": true,
+      "condition": null,
+      "note": "與第一輪 UAT 同一天開始；與 PBX01 同一天開始"
+    },
+    {
+      "id": "ACA08",
+      "module": "ACA",
+      "stage": "測試與 UAT",
+      "name": "第一輪 UAT（測試線）",
+      "kind": "task",
+      "days": 3,
+      "preds": [
+        {
+          "ref": "ACA03",
+          "lag": 0
+        },
+        {
+          "ref": "ACA04",
+          "lag": 0
+        },
+        {
+          "ref": "ACA05",
+          "lag": 0
+        },
+        {
+          "ref": "ACA07",
+          "lag": 0
+        }
+      ],
+      "owner": "客戶",
+      "customerVisible": true,
+      "condition": null,
+      "note": "前置不含 ACA06（正式分機要等 PBX）"
+    },
+    {
+      "id": "ACA09",
+      "module": "ACA",
+      "stage": "測試與 UAT",
+      "name": "依回饋修正（第一輪）",
+      "kind": "task",
+      "days": 5,
+      "preds": [
+        {
+          "ref": "ACA08",
+          "lag": 0
+        }
+      ],
+      "owner": "Aiello",
+      "customerVisible": true,
+      "condition": null,
+      "note": ""
+    },
+    {
+      "id": "ACA10",
+      "module": "ACA",
+      "stage": "測試與 UAT",
+      "name": "Review 會議（第一輪）",
+      "kind": "milestone",
+      "days": null,
+      "preds": [
+        {
+          "ref": "ACA09",
+          "lag": 0
+        }
+      ],
+      "owner": "Aiello / 客戶",
+      "customerVisible": true,
+      "condition": null,
+      "note": ""
+    },
+    {
+      "id": "ACA11",
+      "module": "ACA",
+      "stage": "測試與 UAT",
+      "name": "第二輪 UAT（實體線）",
+      "kind": "task",
+      "days": 3,
+      "preds": [
+        {
+          "ref": "ACA10",
+          "lag": 0
+        },
+        {
+          "ref": "ACA06",
+          "lag": 0
+        }
+      ],
+      "owner": "客戶",
+      "customerVisible": true,
+      "condition": null,
+      "note": "實體線要 PBX 與正式分機都完成"
+    },
+    {
+      "id": "ACA12",
+      "module": "ACA",
+      "stage": "測試與 UAT",
+      "name": "依回饋修正（第二輪）",
+      "kind": "task",
+      "days": 5,
+      "preds": [
+        {
+          "ref": "ACA11",
+          "lag": 0
+        }
+      ],
+      "owner": "Aiello",
+      "customerVisible": true,
+      "condition": null,
+      "note": ""
+    },
+    {
+      "id": "ACA13",
+      "module": "ACA",
+      "stage": "測試與 UAT",
+      "name": "Review 會議（第二輪）",
+      "kind": "milestone",
+      "days": null,
+      "preds": [
+        {
+          "ref": "ACA12",
+          "lag": 0
+        }
+      ],
+      "owner": "Aiello / 客戶",
+      "customerVisible": true,
+      "condition": null,
+      "note": ""
+    },
+    {
+      "id": "CORE02",
+      "module": "核心",
+      "stage": "上線",
+      "name": "驗收測試",
+      "kind": "task",
+      "days": 3,
+      "preds": [
+        {
+          "ref": "ACA13",
+          "lag": 0
+        }
+      ],
+      "owner": "客戶",
+      "customerVisible": true,
+      "condition": null,
+      "note": ""
+    },
+    {
+      "id": "CORE03",
+      "module": "核心",
+      "stage": "上線",
+      "name": "驗收文件簽回",
+      "kind": "task",
+      "days": 1,
+      "preds": [
+        {
+          "ref": "CORE02",
+          "lag": 0
+        }
+      ],
+      "owner": "客戶",
+      "customerVisible": true,
+      "condition": null,
+      "note": ""
+    },
+    {
+      "id": "CORE04",
+      "module": "核心",
+      "stage": "上線",
+      "name": "上線（Go-live）",
+      "kind": "milestone",
+      "days": null,
+      "preds": [
+        {
+          "ref": "CORE03",
+          "lag": 0
+        }
+      ],
+      "owner": "Aiello / 客戶",
+      "customerVisible": true,
+      "condition": null,
+      "note": ""
+    }
+  ]
+}
