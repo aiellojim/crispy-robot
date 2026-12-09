@@ -147,8 +147,9 @@
 ### 15. 專案時程（2026-12-07 起，Phase 0–1 已完成）
 - 規劃、決策、各 Phase 完成紀錄：`docs/schedule-roadmap.md`；架構：`docs/architecture.md`「專案時程」。
 - 已完成：Phase 0（資料庫、假日、日期模組）、1a 唯讀、1b 編輯、1c 拖曳、1d 客戶版匯出（A3 橫向 PDF／PNG）；2026-12-08 「時程」取代「任務紀錄」。
-- **Phase 2a 已完成（2026-12-08，待 Jim 驗收）**：編輯視窗設前置任務（含延遲）、時間軸箭頭、違反標紅。還原點 `before-schedule-phase2`。
-- **下一步**：2b 前置變動時自動順延（先預覽、確認後單一 RPC 寫入）→ 2c 影響分析 → 2d 匯出箭頭；拖線建立之後再加。Phase 3 範本內容由 Jim 提供；Phase 4 視需求。
+- **Phase 2a 已完成並由 Jim 驗收（2026-12-09）**：編輯視窗設前置任務（含延遲）、時間軸箭頭、違反標紅。還原點 `before-schedule-phase2`。
+- **Phase 2b 已完成（2026-12-09，待 Jim 驗收）**：前置日期變動時，早於前置完成日的下游自動往後推（只推不拉、長度不變、不動已完成），編輯儲存／拖曳／頂端警告三個入口都先預覽再寫入，寫入是單一 RPC `schedule_apply_moves`。還原點 `before-schedule-phase2b`。
+- **下一步**：2c 影響分析 → 2d 匯出箭頭；拖線建立之後再加。Phase 3 範本內容由 Jim 提供；Phase 4 視需求。
 - **待 Jim 驗證／決定**：
   1. 假日資料（`work_calendars.verified_at` 全部為空）：台灣、新加坡、日本逐筆核對，尤其台灣 2027 補假。
   2. Safari 真實輸入法測試 `useIme`（Enter 選字不誤送）。

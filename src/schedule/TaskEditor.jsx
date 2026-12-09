@@ -60,8 +60,9 @@ export default function TaskEditor({
 
   const run = async (fn) => {
     setBusy(true); setError("");
-    try { await fn(); } catch (e) { setError(e?.message || String(e)); setBusy(false); return false; }
-    setBusy(false); return true;
+    let v;
+    try { v = await fn(); } catch (e) { setError(e?.message || String(e)); setBusy(false); return false; }
+    setBusy(false); return v !== false; // onSave 回傳 false = 使用者在順延預覽選了取消，視窗留著
   };
   const del = async () => {
     setBusy(true); setError("");

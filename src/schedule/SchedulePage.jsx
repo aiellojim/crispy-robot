@@ -1,6 +1,7 @@
 // 專案「時程」分頁（Phase 1：可新增／編輯／刪除／上下移，以及拖曳移動、調整長度；Phase 2a：任務相依與箭頭）。
 // 資料來自 tasks（沿用既有欄位）＋專案基本資料的日期；工作日曆來自 work_calendars／project_non_working_days；
 // 相依來自 task_dependencies（FS＋lag，在編輯視窗設定「前置任務」；時間軸畫箭頭，違反時標紅）。
+// 改了前置項目的日期（編輯儲存、拖曳）時，會算出要往後推的後續項目，先預覽、確認後以單一 RPC（schedule_apply_moves）寫入。
 // 版面約定：左側欄 sticky、右側時間軸橫向捲動；兩邊的列高來自同一份 model，所以一定對齊。
 // 效能：列與 bar 不套 backdrop-filter，毛玻璃只在最外層容器套一次（見 docs/schedule-roadmap.md「風險」）。
 import { useState, useEffect, useMemo, useRef } from "react";
@@ -8,11 +9,13 @@ import { createPortal } from "react-dom";
 import { buildCalendar, workdaysBetween, toDayNumber } from "./dates.js";
 import { normalizeTask, buildRows, statusOf, projectDateItems } from "./tree.js";
 import { ZOOMS, computeRange, dayIndex, monthSegments, weekTicks, uncoveredYears, localTodayIso } from "./layout.js";
-import { normalizeDep, evaluateDeps, diffDeps } from "./graph.js";
+import { normalizeDep, evaluateDeps, diffDeps, downstreamIds } from "./graph.js";
+import { planCascade } from "./cascade.js";
 import { routeFS, toPath, arrowHead } from "./arrows.js";
 import { newForm, formFromTask, buildDbRow, toStateTask, nextSortOrder, moveSibling, planDrag, patchOf, undoPatchOf, statePatch } from "./taskModel.js";
 import TaskEditor from "./TaskEditor.jsx";
 import ExportDialog from "./ExportDialog.jsx";
+import ShiftPreview from "./ShiftPreview.jsx";
 import { CTA_CLASS } from "../glassFx.js";
 
 const ROW_H = 38;
@@ -51,6 +54,7 @@ export default function SchedulePage({ db, projectId, region, info, tasks, glass
   const scrollRef = useRef(null);
   const today = localTodayIso();
   const todayYear = today.slice(0, 4);
+  const fmt = (iso) => (iso.slice(0, 4) === todayYear ? iso.slice(5).replace("-", "/") : iso.slice(2).replace(/-/g, "/"));
 
   // ── 工作日曆 ──
   useEffect(() => {
@@ -93,6 +97,15 @@ export default function SchedulePage({ db, projectId, region, info, tasks, glass
   }, [db, projectId]);
   const depRows = dep.rows;
   const changeDeps = (fn) => setDepState((s) => (s.key === projectId ? { ...s, rows: fn(s.rows) } : s));
+
+  // ── 順延（Phase 2b）：預覽視窗以 Promise 回傳使用者的選擇 ──
+  const [shiftAsk, setShiftAsk] = useState(null); // { ...視窗內容, resolve }
+  const shiftAskRef = useRef(null);
+  useEffect(() => { shiftAskRef.current = shiftAsk; });
+  useEffect(() => () => shiftAskRef.current?.resolve("cancel"), []);
+  const askShift = (cfg) => new Promise((resolve) => setShiftAsk({ ...cfg, resolve }));
+  const chooseShift = (r) => { const a = shiftAsk; setShiftAsk(null); a?.resolve(r); };
+  const retryShift = useRef(new Set()); // 項目已儲存但順延寫入失敗的 id：下次儲存時強制重算
 
   const calendar = useMemo(() => buildCalendar({
     regionRows: cal.regionRows,
@@ -201,17 +214,96 @@ export default function SchedulePage({ db, projectId, region, info, tasks, glass
       changeDeps((rows) => [...rows, ...(data ?? []).map(normalizeDep)]);
     }
   };
+  // 順延寫入：一個 RPC、同一個 transaction；任一列失敗整批回滾。entries：[{ id, kind, start, end, duration }]
+  const writeMoves = async (entries) => {
+    const { error } = await db.rpc("schedule_apply_moves", {
+      p_project_id: projectId,
+      p_moves: entries.map((e) => ({ id: e.id, kind: e.kind, start: e.start || null, end: e.end || null, duration: e.duration ?? null })),
+    });
+    if (error) throw new Error(error.message || "寫入錯誤");
+  };
+  const patchTasks = (entries) => onTasksChange((prev) => {
+    const m = new Map(entries.map((e) => [e.id, statePatch(patchOf(e))]));
+    return prev.map((t) => (m.has(t.id) ? { ...t, ...m.get(t.id) } : t));
+  });
+  const entryOfTask = (t, kind) => (kind === "milestone"
+    ? { id: t.id, kind, start: t.deadline || null, end: t.deadline || null, duration: null }
+    : { id: t.id, kind, start: t.period_start || null, end: t.period_end || null, duration: t.duration_wd ?? null });
+  const moveEntry = (m) => ({ id: m.id, kind: m.kind, start: m.to.start, end: m.to.end, duration: m.duration });
+  const planShift = (changes) => (dep.status === "ready" ? planCascade({ items, deps: depRows, changes, cal: calendar }) : { moves: [], keptDone: [], error: null });
+  const fmtRange = (a, b) => (a === b ? fmt(a) : `${fmt(a)}–${fmt(b)}`);
+  // 順延後的復原：把這些項目寫回目前（順延前）的日期
+  const shiftUndo = (moves) => {
+    const byId = new Map((tasks ?? []).map((t) => [t.id, t]));
+    const undoAll = moves.map((m) => entryOfTask(byId.get(m.id) ?? { id: m.id }, m.kind));
+    return async () => {
+      patchTasks(undoAll);
+      try { await writeMoves(undoAll); showToast({ msg: "已復原" }); }
+      catch (e) { showToast({ msg: `復原失敗：${e.message}`, tone: "error" }); }
+    };
+  };
+
   const saveForm = async (form, preds) => {
     const existing = (tasks ?? []).find((t) => t.id === form.id);
     const id = existing ? existing.id : crypto.randomUUID();
     const sameParent = existing && (existing.parent_id || "") === (form.parentId || "");
     const sortOrder = sameParent ? (existing.sort_order ?? 0) : nextSortOrder(items.filter((i) => i.id !== id), form.parentId);
     const row = buildDbRow(form, { projectId, sortOrder, id });
+    // 既有的任務／里程碑改了日期（或上次順延沒寫成功）：先算會連動哪些後續項目，讓使用者確認
+    let shift = null;
+    if (existing && row.kind !== "phase" && dep.status === "ready") {
+      const before = normalizeTask(existing);
+      const ns = row.kind === "milestone" ? row.deadline : row.period_start;
+      const ne = row.kind === "milestone" ? row.deadline : row.period_end;
+      if (ns && ne && (before.start !== ns || before.end !== ne || retryShift.current.has(id))) {
+        const plan = planShift(new Map([[id, { start: ns, end: ne }]]));
+        if (plan.moves.length) {
+          const res = await askShift({
+            heading: "順延後續項目",
+            summary: `你把「${row.name}」改到 ${fmtRange(ns, ne)}，下面 ${plan.moves.length} 個後續項目會早於前置任務完成後的最早可開始日。要一起往後推嗎？`,
+            moves: plan.moves, keptDone: plan.keptDone, allowOnly: true, onlyLabel: "只改這一項", cancelLabel: "取消，不儲存",
+          });
+          if (res === "cancel") return false;
+          if (res === "all") { shift = plan.moves; retryShift.current.add(id); }
+        }
+      }
+    }
     const { error } = await db.from("tasks").upsert(row);
     if (error) throw new Error(error.message || "儲存失敗");
     const st = toStateTask(row);
     onTasksChange((prev) => (prev.some((t) => t.id === id) ? prev.map((t) => (t.id === id ? { ...t, ...st } : t)) : [...prev, st]));
     if (preds) await syncDeps(id, preds);
+    if (shift) {
+      const undo = shiftUndo(shift);
+      try { await writeMoves(shift.map(moveEntry)); }
+      catch (e) { throw new Error(`項目已儲存，但後續項目沒有順延：${e.message}；再按一次儲存可重試。`, { cause: e }); }
+      retryShift.current.delete(id);
+      patchTasks(shift.map(moveEntry));
+      showToast({ msg: `已順延 ${shift.length} 個後續項目`, undo });
+    }
+  };
+
+  // 修正「已經違反」的相依：從最上游的前置開始，把會早於前置完成日的後續項目一次往後推（先預覽）
+  const fixViolations = async () => {
+    const ev = depEval.filter((e) => e.status === "violated");
+    if (!ev.length) return;
+    const cand = new Set(ev.map((e) => e.dep.pred));
+    const roots = [...cand].filter((id) => ![...cand].some((o) => o !== id && downstreamIds(depRows, o).has(id)));
+    const byId = new Map(items.map((i) => [i.id, i]));
+    const plan = planShift(new Map(roots.filter((id) => byId.get(id)?.start).map((id) => [id, { start: byId.get(id).start, end: byId.get(id).end }])));
+    if (!plan.moves.length) { showToast({ msg: plan.error ? "相依資料有循環，無法計算順延。" : "沒有可順延的項目（違反的項目已完成或沒有日期）。", tone: "error" }); return; }
+    const res = await askShift({
+      heading: "順延違反相依的項目",
+      summary: `有 ${plan.moves.length} 個後續項目早於前置任務完成後的最早可開始日。要把它們往後推到最早可開始日嗎？`,
+      moves: plan.moves, keptDone: plan.keptDone, allowOnly: false, cancelLabel: "取消",
+    });
+    if (res !== "all") return;
+    const entries = plan.moves.map(moveEntry);
+    const undo = shiftUndo(plan.moves);
+    try { await writeMoves(entries); }
+    catch (e) { showToast({ msg: `順延失敗：${e.message}；沒有任何項目被修改。`, tone: "error" }); return; }
+    patchTasks(entries);
+    showToast({ msg: `已順延 ${plan.moves.length} 個項目`, undo });
   };
   const deleteCurrent = async () => {
     const id = editor.form.id;
@@ -244,7 +336,7 @@ export default function SchedulePage({ db, projectId, region, info, tasks, glass
   // 滑鼠按下 → 移動超過 4px 才算拖曳（沒超過就是點一下，開編輯）→ 放開才寫入。拖曳中只更新預覽，不碰資料。
   // 移動量是日曆天，落點依方向對齊工作日（見 taskModel.planDrag）；Esc 取消；靠近左右邊緣會自動捲動。
   const ctx = useRef(null);
-  useEffect(() => { ctx.current = { px, range, items, rows: taskRows, calendar, tasks }; });
+  useEffect(() => { ctx.current = { px, range, items, rows: taskRows, calendar, tasks, deps: depRows, depReady: dep.status === "ready" }; });
   const dragRef = useRef(null);
   const [toast, setToast] = useState(null); // { msg, tone, undo }
   const toastTimer = useRef(null);
@@ -259,6 +351,39 @@ export default function SchedulePage({ db, projectId, region, info, tasks, glass
     const c = ctx.current;
     const byId = new Map((c.tasks ?? []).map((t) => [t.id, t]));
     const list = plan.map((p) => ({ id: p.id, patch: patchOf(p), undo: undoPatchOf(byId.get(p.id) ?? {}, p.kind) }));
+    // 拖的是前置項目時，先算會連動哪些後續項目（預覽停在畫面上，讓使用者看到結果再決定）
+    const cascade = c.depReady
+      ? planCascade({ items: c.items, deps: c.deps, changes: new Map(plan.map((p) => [p.id, { start: p.start, end: p.end }])), cal: c.calendar })
+      : { moves: [], keptDone: [] };
+    let withShift = false;
+    if (cascade.moves.length) {
+      setPreview(new Map([...plan.map((p) => [p.id, { start: p.start, end: p.end }]), ...cascade.moves.map((m) => [m.id, m.to])]));
+      const res = await askShift({
+        heading: "順延後續項目",
+        summary: `你把「${row.item.name}」${row.item.kind === "phase" ? "（含底下項目）" : ""}移到 ${fmtRange(plan.find((p) => p.id === row.item.id)?.start ?? plan[0].start, plan.find((p) => p.id === row.item.id)?.end ?? plan[0].end)}，下面 ${cascade.moves.length} 個後續項目會早於前置任務完成後的最早可開始日。要一起往後推嗎？`,
+        moves: cascade.moves, keptDone: cascade.keptDone, allowOnly: true, onlyLabel: "只移動這一項", cancelLabel: "取消，不移動",
+      });
+      setPreview(null);
+      if (res === "cancel") return;
+      withShift = res === "all";
+    } else setPreview(null);
+    if (withShift) {
+      const entries = [...plan.map((p) => ({ id: p.id, kind: p.kind, start: p.start, end: p.end, duration: p.duration })), ...cascade.moves.map(moveEntry)];
+      const undoAll = entries.map((e) => entryOfTask(byId.get(e.id) ?? { id: e.id }, e.kind));
+      patchTasks(entries); // 先更新畫面；RPC 是單一 transaction，失敗時資料庫沒有任何變動，只需還原畫面
+      try { await writeMoves(entries); }
+      catch (e) { patchTasks(undoAll); showToast({ msg: `移動失敗：${e.message}；已還原，沒有任何項目被修改。`, tone: "error" }); return; }
+      const verb2 = mode === "move" ? "移動" : "調整";
+      showToast({
+        msg: `已${verb2}「${row.item.name}」，並順延 ${cascade.moves.length} 個後續項目`,
+        undo: async () => {
+          patchTasks(undoAll);
+          try { await writeMoves(undoAll); showToast({ msg: "已復原" }); }
+          catch (e) { showToast({ msg: `復原失敗：${e.message}`, tone: "error" }); }
+        },
+      });
+      return;
+    }
     const apply = (which) => onTasksChange((prev) => {
       const m = new Map(list.map((x) => [x.id, x[which]]));
       return prev.map((t) => (m.has(t.id) ? { ...t, ...statePatch(m.get(t.id)) } : t));
@@ -336,8 +461,8 @@ export default function SchedulePage({ db, projectId, region, info, tasks, glass
       cleanup();
       setDragging(null);
       if (!d.moved) { openEdit(d.id); return; }
-      setPreview(null);
       if (d.plan.length) commitDrag(row, mode, d.plan);
+      else setPreview(null);
     };
     const onCancel = () => { cleanup(); setDragging(null); setPreview(null); };
     const onKey = (ev) => { if (ev.key === "Escape") onCancel(); };
@@ -363,9 +488,8 @@ export default function SchedulePage({ db, projectId, region, info, tasks, glass
 
   if (dep.status === "error") warnings.push(`無法載入任務相依（${dep.error}），箭頭與「前置任務」暫時無法使用。`);
   const nViolated = violatedBySucc.size;
-  if (nViolated) warnings.push(`有 ${nViolated} 個項目的起日早於前置任務完成後的最早可開始日（箭頭標紅）。目前不會自動順延，請手動調整日期。`);
+  if (nViolated) warnings.push(`有 ${nViolated} 個項目的起日早於前置任務完成後的最早可開始日（箭頭標紅）。可以按「預覽並順延」一次往後推，或手動調整日期。`);
 
-  const fmt = (iso) => (iso.slice(0, 4) === todayYear ? iso.slice(5).replace("-", "/") : iso.slice(2).replace(/-/g, "/"));
   const dateText = (row) => {
     if (!row.start || !row.end) return "未排程";
     return row.start === row.end ? fmt(row.start) : `${fmt(row.start)}–${fmt(row.end)}`;
@@ -616,7 +740,13 @@ export default function SchedulePage({ db, projectId, region, info, tasks, glass
 
       {warnings.map((w, i) => (
         <div key={i} style={{ marginBottom: 12, padding: "9px 14px", borderRadius: 8, fontSize: 12, lineHeight: 1.6,
-          background: "var(--amber-light)", color: "var(--amber)", border: "1px solid var(--border)" }}>⚠ {w}</div>
+          background: "var(--amber-light)", color: "var(--amber)", border: "1px solid var(--border)", display: "flex", alignItems: "center", gap: 12 }}>
+          <span style={{ flex: 1, minWidth: 0 }}>⚠ {w}</span>
+          {nViolated > 0 && w.includes("最早可開始日") && (
+            <button type="button" onClick={fixViolations}
+              style={{ flexShrink: 0, padding: "4px 12px", borderRadius: 6, fontSize: 12, fontFamily: "inherit", cursor: "pointer", border: "1px solid var(--amber)", background: "transparent", color: "var(--amber)" }}>預覽並順延</button>
+          )}
+        </div>
       ))}
 
       {cal.status === "loading" ? (
@@ -669,6 +799,10 @@ export default function SchedulePage({ db, projectId, region, info, tasks, glass
           )}
         </div>,
         document.body,
+      )}
+      {shiftAsk && (
+        <ShiftPreview heading={shiftAsk.heading} summary={shiftAsk.summary} moves={shiftAsk.moves} keptDone={shiftAsk.keptDone}
+          allowOnly={shiftAsk.allowOnly} onlyLabel={shiftAsk.onlyLabel} cancelLabel={shiftAsk.cancelLabel} fmt={fmt} useEsc={useEsc} onChoose={chooseShift}/>
       )}
       {exporting && (
         <ExportDialog hotelName={info?.name} items={items} cal={calendar} today={today} useEsc={useEsc} onClose={() => setExporting(false)}/>
