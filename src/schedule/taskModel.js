@@ -7,12 +7,12 @@ import { normalizeTask, buildRows } from './tree.js';
 
 export const KIND_LABEL = { task: '任務', milestone: '里程碑', phase: '階段' };
 
-/** 新增項目的預設值：類型＝任務、內部（客戶不可見）、起日＝今天起第一個工作日、長度 1 個工作日。 */
+/** 新增項目的預設值：類型＝任務、客戶可見（2026-12-09 起預設為是，內部項目要自己取消勾選）、起日＝今天起第一個工作日、長度 1 個工作日。 */
 export function newForm({ today, cal, parentId = '' }) {
   const start = snapForward(today, cal);
   return {
     id: '', kind: 'task', name: '', description: '', start, duration: 1, end: start,
-    parentId, pic: '', progress: 0, isInternal: true, url: '',
+    parentId, pic: '', progress: 0, isInternal: false, url: '',
     dflt: { start, duration: 1, end: start }, // 切到「階段」會清空日期；切回其他類型時還原
   };
 }

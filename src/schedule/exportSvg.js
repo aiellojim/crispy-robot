@@ -6,8 +6,11 @@
 //  - 階段：本身客戶可見，或底下有客戶可見的項目，就當作標題列保留；起訖只用「被保留的後代」彙總，
 //    內部階段自己存的日期不外露。
 //  - 專案資訊的日期（上線日、批次期限）不在 tasks 內，不會出現；上線里程碑請建在時程裡並勾客戶可見。
+//  - 相依箭頭（FS）：只畫「前置與後續都在匯出內、都有日期、且在同一頁」的；一律中性色，
+//    不標紅（違反相依是內部的排程問題，不給客戶看）。經過內部項目的間接相依不補畫，跨頁的不畫（回報在 arrowSkipped）。
 import { buildRows } from './tree.js';
 import { toDayNumber, fromDayNumber } from './dates.js';
+import { routeFS, toPath, arrowHead } from './arrows.js';
 
 export const PAGE = { w: 1587, h: 1123 }; // A3 橫向，96 dpi（420 × 297 mm）
 const M = 40;
@@ -24,7 +27,7 @@ const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', '
 
 export const DEFAULT_COLORS = {
   text: '#1f2328', sub: '#6b7280', line: '#e5e7eb', head: '#f3f4f6',
-  off: '#eceef1', accent: '#e8590c', done: '#2f9e44', phase: '#4b5563',
+  off: '#eceef1', accent: '#e8590c', done: '#2f9e44', phase: '#4b5563', arrow: '#4b5563',
 };
 
 export const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -111,14 +114,15 @@ function dateRange(rows) {
  * @param {string} a.title        表頭，例如 "台北花園大酒店 Project Timeline"
  * @param {Array}  a.items        normalizeTask 後的全部項目（內含內部項目，這裡會過濾）
  * @param {object} a.cal          buildCalendar 的結果（非工作日淡化用）
+ * @param {Array}  [a.deps]       normalizeDep 後的相依 [{id, pred, succ}]，沒給就不畫箭頭
  * @param {string} a.generatedOn  產生日 YYYY-MM-DD
  * @param {object} [a.colors]
- * @returns {{ pages: string[], rowCount: number, pageCount: number, empty: boolean }}
+ * @returns {{ pages: string[], rowCount: number, pageCount: number, empty: boolean, arrowCount: number, arrowSkipped: number }}
  */
-export function buildExport({ title, items, cal, generatedOn, colors = {} }) {
+export function buildExport({ title, items, cal, generatedOn, deps = [], colors = {} }) {
   const C = { ...DEFAULT_COLORS, ...colors };
   const rows = buildRows(selectCustomerItems(items));
-  if (!rows.length) return { pages: [], rowCount: 0, pageCount: 0, empty: true };
+  if (!rows.length) return { pages: [], rowCount: 0, pageCount: 0, empty: true, arrowCount: 0, arrowSkipped: 0 };
 
   const range = dateRange(rows) ?? { startN: toDayNumber(generatedOn), endN: toDayNumber(generatedOn) + 27, days: 28, first: null, last: null };
   const tlX = M + TABLE_W;
@@ -135,6 +139,26 @@ export function buildExport({ title, items, cal, generatedOn, colors = {} }) {
   // 各頁列數平均分配（差距最多 1 列），最後一頁不會只剩一兩列
   const base = Math.floor(rows.length / pageCount), extra = rows.length % pageCount;
   const cuts = Array.from({ length: pageCount + 1 }, (_, i) => i * base + Math.min(i, extra));
+
+  // 相依箭頭：前置、後續都在匯出的列裡且都有日期才畫；跨頁的畫不出來，只計數
+  const rowIdx = new Map(rows.map((r, i) => [r.item.id, i]));
+  const pageOf = (i) => cuts.findIndex((c, k) => i >= c && i < cuts[k + 1]);
+  const edgesByPage = Array.from({ length: pageCount }, () => []);
+  let arrowSkipped = 0;
+  const seenEdge = new Set();
+  for (const d of deps) {
+    const a = rowIdx.get(d.pred), b = rowIdx.get(d.succ);
+    if (a === undefined || b === undefined || a === b) continue;
+    const ra = rows[a], rb = rows[b];
+    if (ra.item.kind === 'phase' || rb.item.kind === 'phase') continue;
+    if (!ra.start || !ra.end || !rb.start || !rb.end) continue;
+    const key = `${a}>${b}`;
+    if (seenEdge.has(key)) continue;
+    seenEdge.add(key);
+    const pa = pageOf(a);
+    if (pa === pageOf(b)) edgesByPage[pa].push({ a, b }); else arrowSkipped++;
+  }
+  const arrowCount = edgesByPage.reduce((n, e) => n + e.length, 0);
 
   // 非工作日底色：連續的非工作日合併成一個矩形（整份只算一次，各頁共用）
   const shade = [];
@@ -200,11 +224,29 @@ export function buildExport({ title, items, cal, generatedOn, colors = {} }) {
     // 表格與時間軸分隔線
     push(`<line x1="${tlX}" y1="${hy}" x2="${tlX}" y2="${bodyTop + bodyH}" stroke="${C.sub}"/>`);
 
+    // 列分隔線先畫（箭頭沿列縫走時才不會被淡灰線蓋掉），再畫箭頭，最後畫列的文字與圖形
+    slice.forEach((_, i) => {
+      const y = bodyTop + (i + 1) * rowH;
+      push(`<line x1="${M}" y1="${y}" x2="${PAGE.w - M}" y2="${y}" stroke="${C.line}"/>`);
+    });
+    for (const { a, b } of edgesByPage[pi]) {
+      const ra = rows[a], rb = rows[b];
+      const col = (iso) => toDayNumber(iso) - range.startN;
+      const x1 = ra.item.kind === 'milestone' ? tlX + (col(ra.start) + 0.5) * px + 9 : tlX + (col(ra.end) + 1) * px;
+      const x2 = rb.item.kind === 'milestone' ? tlX + (col(rb.start) + 0.5) * px - 9 : tlX + col(rb.start) * px;
+      const pts = routeFS({
+        x1, y1: bodyTop + (a - cuts[pi]) * rowH + rowH / 2, x2, y2: bodyTop + (b - cuts[pi]) * rowH + rowH / 2,
+        rowH, gap: Math.min(10, Math.max(4, px * 0.45)),
+      }).map(([x, y]) => [+x.toFixed(1), +y.toFixed(1)]);
+      const last = pts[pts.length - 1];
+      push(`<path d="${toPath(pts)}" fill="none" stroke="${C.arrow}" stroke-opacity="0.85" stroke-width="1.2" stroke-linejoin="round"/>`);
+      push(`<polygon points="${arrowHead(last[0], last[1])}" fill="${C.arrow}" fill-opacity="0.85"/>`);
+    }
+
     slice.forEach((r, i) => {
       const it = r.item;
       const y = bodyTop + i * rowH;
       const cy = y + rowH / 2;
-      push(`<line x1="${M}" y1="${y + rowH}" x2="${PAGE.w - M}" y2="${y + rowH}" stroke="${C.line}"/>`);
       // 名稱（依層級縮排，階段粗體）
       const indent = Math.min(r.depth, 3) * 16;
       const fs = 13;
@@ -249,9 +291,15 @@ export function buildExport({ title, items, cal, generatedOn, colors = {} }) {
     legend((x) => push(`<rect x="${x}" y="${fy - 2}" width="16" height="4" rx="1" fill="${C.phase}"/>`), 'Phase', 82);
     legend((x) => push(`<rect x="${x}" y="${fy - 5}" width="16" height="10" rx="3" fill="${C.done}"/>`), 'Completed', 100);
     legend((x) => push(`<rect x="${x}" y="${fy - 5}" width="16" height="10" fill="${C.off}" stroke="${C.line}"/>`), 'Weekend / holiday', 140);
+    if (arrowCount > 0) {
+      legend((x) => {
+        push(`<path d="M${x} ${fy} L${x + 12} ${fy}" fill="none" stroke="${C.arrow}" stroke-width="1.2"/>`);
+        push(`<polygon points="${arrowHead(x + 16, fy, 4)}" fill="${C.arrow}"/>`);
+      }, 'Dependency (finish → start)', 180);
+    }
     push(`<text x="${M}" y="${fy + 4}" font-size="11" fill="${C.sub}">Generated on ${esc(generatedOn)}</text>`);
     push('</svg>');
     pages.push(o.join('\n'));
   }
-  return { pages, rowCount: rows.length, pageCount, empty: false };
+  return { pages, rowCount: rows.length, pageCount, empty: false, arrowCount, arrowSkipped };
 }

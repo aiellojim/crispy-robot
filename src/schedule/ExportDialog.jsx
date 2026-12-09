@@ -11,13 +11,13 @@ const btn = {
 };
 const primary = { ...btn, background: "var(--accent)", color: "var(--on-accent)", border: "1px solid var(--accent)", fontWeight: 500 };
 
-export default function ExportDialog({ hotelName, items, cal, today, onClose, useEsc }) {
+export default function ExportDialog({ hotelName, items, deps, cal, today, onClose, useEsc }) {
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState("");
   const title = `${(hotelName || "").trim() || "（未命名）"} Project Timeline`;
   useEsc(() => { if (!busy) onClose(); }, true);
 
-  const result = useMemo(() => buildExport({ title, items, cal, generatedOn: today }), [title, items, cal, today]);
+  const result = useMemo(() => buildExport({ title, items, deps, cal, generatedOn: today }), [title, items, deps, cal, today]);
   const visibleCount = useMemo(() => selectCustomerItems(items).filter((i) => !i.isInternal).length, [items]);
   const hiddenCount = items.filter((i) => i.isInternal).length;
 
@@ -52,6 +52,7 @@ export default function ExportDialog({ hotelName, items, cal, today, onClose, us
         <p style={{ margin: "0 0 14px", fontSize: 12, lineHeight: 1.7, color: "var(--text-mid)" }}>
           只包含勾了「客戶可見」的項目（{visibleCount} 筆）；內部項目（{hiddenCount} 筆）、備註與負責人不會出現。
           專案資訊的上線日、批次期限不在時程項目裡，要讓客戶看到請建成里程碑並勾「客戶可見」。
+          相依箭頭只畫前置與後續都在匯出內的項目，一律用灰色，不標紅{result.arrowSkipped > 0 ? `；有 ${result.arrowSkipped} 條相依跨頁，畫不出來` : ""}。
         </p>
 
         {result.empty ? (

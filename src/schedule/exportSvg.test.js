@@ -86,3 +86,74 @@ test('wrapText／textWidth／esc', () => {
   assert.ok(w.every((l) => textWidth(l, 13) <= 100 + 1));
   assert.equal(esc(`<a href="x">&</a>`), '&lt;a href=&quot;x&quot;&gt;&amp;&lt;/a&gt;');
 });
+
+// ── 相依箭頭（2d） ──
+const dep = (id, pred, succ) => ({ id, pred, succ, lag: 0, type: 'FS' });
+const vis = (o) => mk({ is_internal: false, ...o });
+const arrowPaths = (svg) => svg.match(/<path d="M[^"]*" fill="none" stroke="#4b5563" stroke-opacity="0.85"/g) || [];
+
+test('箭頭：兩端都客戶可見才畫，用中性色，圖例有 Dependency；沒給 deps 就沒有', () => {
+  const items = [
+    vis({ id: 'a', name: '資料回填', period_start: '2026-12-08', period_end: '2026-12-10', sort_order: 1 }),
+    vis({ id: 'b', name: '機台安裝', period_start: '2026-12-14', period_end: '2026-12-16', sort_order: 2 }),
+  ];
+  const r = run(items, { deps: [dep('d1', 'a', 'b')] });
+  assert.equal(r.arrowCount, 1); assert.equal(r.arrowSkipped, 0);
+  assert.equal(arrowPaths(r.pages[0]).length, 1);
+  assert.ok(r.pages[0].includes('Dependency (finish → start)'));
+  const none = run(items);
+  assert.equal(none.arrowCount, 0); assert.equal(arrowPaths(none.pages[0]).length, 0);
+  assert.ok(!none.pages[0].includes('Dependency'));
+});
+
+test('箭頭：尖端在後續 bar 的左緣、起點在前置 bar 的右緣；里程碑留 9px', () => {
+  const items = [
+    vis({ id: 'a', name: '前置', period_start: '2026-12-08', period_end: '2026-12-10', sort_order: 1 }),
+    vis({ id: 'm', name: '客戶確認', type: 'deadline', deadline: '2026-12-22', sort_order: 2 }),
+  ];
+  const svg = run(items, { deps: [dep('d1', 'a', 'm')] }).pages[0];
+  const d = svg.match(/<path d="(M[^"]*)" fill="none" stroke="#4b5563"/)[1];
+  const pts = d.split(/[ML]/).filter(Boolean).map((t) => t.trim().split(' ').map(Number));
+  const head = svg.match(/<polygon points="([\d.]+),([\d.]+) [^"]*" fill="#4b5563"/);
+  assert.deepEqual([+head[1], +head[2]], pts[pts.length - 1]); // 箭頭尖端 = 折線終點
+  // 前置 bar 的右緣 = 它的 rect 的 x + width
+  const bar = svg.match(/<rect x="([\d.]+)" y="[\d.]+" width="([\d.]+)" height="16" rx="4" fill="#e8590c" fill-opacity="0.22"/);
+  assert.ok(Math.abs(pts[0][0] - (+bar[1] + +bar[2])) < 0.2);
+  // 里程碑菱形最左點 = 箭頭尖端 + 9 − 8 = 差 1px
+  const dia = svg.match(/<polygon points="([\d.]+),([\d.]+) ([\d.]+),([\d.]+) ([\d.]+),([\d.]+) ([\d.]+),([\d.]+)" fill="#e8590c"/);
+  assert.ok(Math.abs(+dia[7] - pts[pts.length - 1][0] - 1) < 0.2);
+});
+
+test('箭頭：經過內部項目的相依不畫、內部名稱不外露；階段與沒日期的項目不畫', () => {
+  const items = [
+    vis({ id: 'a', name: '前置', period_start: '2026-12-08', period_end: '2026-12-09', sort_order: 1 }),
+    mk({ id: 'x', name: 'SECRET 內部', is_internal: true, period_start: '2026-12-10', period_end: '2026-12-11', sort_order: 2 }),
+    vis({ id: 'b', name: '後續', period_start: '2026-12-14', period_end: '2026-12-15', sort_order: 3 }),
+    vis({ id: 'ph', name: '階段', kind: 'phase', sort_order: 4 }),
+    vis({ id: 'u', name: '未排程', sort_order: 5 }),
+  ];
+  const r = run(items, { deps: [dep('d1', 'a', 'x'), dep('d2', 'x', 'b'), dep('d3', 'a', 'ph'), dep('d4', 'a', 'u')] });
+  assert.equal(r.arrowCount, 0); assert.equal(r.arrowSkipped, 0);
+  assert.ok(!r.pages[0].includes('SECRET') && !r.pages[0].includes('Dependency'));
+});
+
+test('箭頭：違反相依（後續比前置完成還早）仍用中性色，不標紅，且繞行', () => {
+  const items = [
+    vis({ id: 'a', name: '前置', period_start: '2026-12-08', period_end: '2026-12-11', sort_order: 1 }),
+    vis({ id: 'b', name: '後續', period_start: '2026-12-09', period_end: '2026-12-10', sort_order: 2 }),
+  ];
+  const svg = run(items, { deps: [dep('d1', 'a', 'b')] }).pages[0];
+  assert.equal(arrowPaths(svg).length, 1);
+  assert.ok(!/#(e03131|c92a2a|f03e3e|fa5252|e5484d)/i.test(svg)); // 沒有任何紅色
+  const d = svg.match(/<path d="(M[^"]*)" fill="none" stroke="#4b5563"/)[1];
+  assert.ok(d.split('L').length >= 6); // 繞行：6 個頂點
+});
+
+test('箭頭：跨頁的相依不畫、計入 arrowSkipped；同頁的照畫；重複相依只畫一次', () => {
+  const items = Array.from({ length: 70 }, (_, i) => vis({ id: `t${i}`, name: `任務 ${i}`, period_start: '2026-12-08', period_end: '2026-12-10', sort_order: i }));
+  const r = run(items, { deps: [dep('d1', 't0', 't69'), dep('d2', 't0', 't1'), dep('d3', 't0', 't1')] });
+  assert.ok(r.pageCount >= 3);
+  assert.equal(r.arrowSkipped, 1); assert.equal(r.arrowCount, 1);
+  assert.equal(arrowPaths(r.pages[0]).length, 1);
+  assert.equal(r.pages.slice(1).reduce((n, s) => n + arrowPaths(s).length, 0), 0);
+});

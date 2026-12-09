@@ -897,7 +897,7 @@ export default function SchedulePage({ db, projectId, region, info, tasks, glass
           allowOnly={shiftAsk.allowOnly} onlyLabel={shiftAsk.onlyLabel} cancelLabel={shiftAsk.cancelLabel} fmt={fmt} useEsc={useEsc} onChoose={chooseShift}/>
       )}
       {exporting && (
-        <ExportDialog hotelName={info?.name} items={items} cal={calendar} today={today} useEsc={useEsc} onClose={() => setExporting(false)}/>
+        <ExportDialog hotelName={info?.name} items={items} deps={depRows} cal={calendar} today={today} useEsc={useEsc} onClose={() => setExporting(false)}/>
       )}
       {editor && (
         <TaskEditor key={editor.form.id || "new"} mode={editor.mode} initial={editor.form} items={items} cal={calendar} useEsc={useEsc}

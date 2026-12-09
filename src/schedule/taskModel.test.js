@@ -11,9 +11,9 @@ const H = (...days) => days.map((day) => ({ day, kind: 'holiday' }));
 const CAL = buildCalendar({ regionRows: H('2026-12-25') });
 const item = (o) => normalizeTask({ type: 'period', ...o });
 
-test('newForm：預設任務、內部、起日順延到工作日、長度 1', () => {
+test('newForm：預設任務、客戶可見、起日順延到工作日、長度 1', () => {
   const f = newForm({ today: '2026-12-05', cal: CAL }); // 週六
-  assert.deepEqual([f.kind, f.isInternal, f.start, f.end, f.duration], ['task', true, '2026-12-07', '2026-12-07', 1]);
+  assert.deepEqual([f.kind, f.isInternal, f.start, f.end, f.duration], ['task', false, '2026-12-07', '2026-12-07', 1]);
   assert.equal(newForm({ today: '2026-12-07', cal: CAL, parentId: 'p' }).parentId, 'p');
 });
 
@@ -87,7 +87,7 @@ test('buildDbRow：任務用 period 欄位、里程碑用 deadline，行事曆�
   const r = buildDbRow(f, { projectId: 'p1', sortOrder: 20, id: 'id1' });
   assert.deepEqual(
     [r.type, r.deadline, r.period_start, r.period_end, r.kind, r.name, r.pic, r.duration_wd, r.completed, r.is_internal, r.sort_order, r.parent_id],
-    ['period', null, '2026-12-07', '2026-12-09', 'task', '設定', 'Amy', 3, false, true, 20, null],
+    ['period', null, '2026-12-07', '2026-12-09', 'task', '設定', 'Amy', 3, false, false, 20, null], // is_internal：新增預設客戶可見
   );
   const m = buildDbRow(applyKind({ ...f, parentId: 'ph' }, 'milestone'), { projectId: 'p1', sortOrder: 30, id: 'id2' });
   assert.deepEqual([m.type, m.deadline, m.period_start, m.period_end, m.duration_wd, m.parent_id], ['deadline', '2026-12-07', null, null, null, 'ph']);
