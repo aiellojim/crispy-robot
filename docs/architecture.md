@@ -52,7 +52,8 @@ Phase 2a–2d（相依、自動順延、影響分析、匯出箭頭）完成，2
   | `arrows.js` | 相依箭頭的折線路徑 `routeFS`、`toPath`、`arrowHead`（時程頁與匯出共用） |
   | `cascade.js` | 自動順延計算 `planCascade`（純函式） |
   | `impact.js` | 影響分析 `impactOf`（純函式，沿用 `planCascade`） |
-  | `template.js` + `templates/*.json` | 標準範本引擎（3a，純函式）：`validateTemplate`、`expandTemplates`（依產品／串接選模組、相同編號合併、階段名稱前置展開、被略過模組前置接力）、`scheduleForward`（kick-off → 最早上線日、關鍵路徑）、`scheduleBackward`（上線日 → 最晚 kick-off、可行性）、`toTaskRows`／`planTemplate`（輸出給 3b 寫入）。範本檔由 `scripts/template_xlsx_to_json.py` 從填寫表轉出；填寫表在 `docs/templates/` |
+  | `template.js` + `templates/*.json` | 標準範本引擎（3a，純函式）：`validateTemplate`、`expandTemplates`（依產品／串接選模組、相同編號合併、階段名稱前置展開、被略過模組前置接力）、`scheduleForward`（kick-off → 最早上線日、關鍵路徑）、`scheduleBackward`（上線日 → 最晚 kick-off、可行性）、`toTaskRows`／`planTemplate`（輸出給 3b 寫入）。範本檔由 `scripts/template_xlsx_to_json.py` 從填寫表轉出；填寫表在 `docs/templates/`；`templates/index.js` 是範本登記處（新增範本在這裡加一行 import） |
+  | `templateApply.js`／`TemplateDialog.jsx` | 套用範本（3b）：`buildApplyPayload`（計畫 → 寫入內容；空專案／附加兩種模式、階段 sort_order 接在既有最上層之後、相依只含新項目）、`applyTemplate`（呼叫 RPC `schedule_apply_template`）；視窗負責選模組、正推／倒推、預覽、附加與時間不足的確認 |
   | `ModalShell.jsx` | 時程各視窗共用外框：標題與頁尾固定，內容區自己捲動（捲軸不貼圓角） |
   | `ShiftPreview.jsx` | 順延預覽視窗（原日期 → 新日期、順延工作日數） |
   | `TaskEditor.jsx` | 新增／編輯視窗（單行輸入欄固定高 38px） |
@@ -73,7 +74,7 @@ Phase 2a–2d（相依、自動順延、影響分析、匯出箭頭）完成，2
   **只往後推、不往前拉**；不動使用者這次明確改的項目、已完成的項目（只列出「日期仍早於前置」）、沒有日期的項目、階段；依拓樸序計算；有循環時回報 `cycle` 不計算。
   三個入口（編輯儲存、拖曳放開、頁面頂端警告的「預覽並順延」）**一律先預覽**（`ShiftPreview`）、確認才寫入。
 - **多列寫入一律走 RPC**：`schedule_apply_moves(p_project_id, p_moves jsonb)`（migration `20261209_schedule_phase2b_rpc`），一次更新多列、同一個 transaction、任一列失敗整批回滾；
-  `SECURITY INVOKER`（沿用 `tasks` 的 RLS，僅 `@aiello.ai` 的 authenticated，anon 無權限）；一次最多 500 列。拖曳含順延＝被拖項目與下游同一個 RPC；復原也是一個 RPC 寫回舊值。
+  `SECURITY INVOKER`（沿用 `tasks` 的 RLS，僅 `@aiello.ai` 的 authenticated，anon 無權限）；一次最多 500 列。**套用範本**也是單一 RPC：`schedule_apply_template(p_project_id, p_rows, p_deps)`（migration `20261209b_schedule_phase3b_rpc`），一次寫入階段、項目與相依，同一個 transaction，失敗整批回滾；規則同上（INVOKER、最多 500 列／2000 條相依、僅 aiello 的 authenticated）。拖曳含順延＝被拖項目與下游同一個 RPC；復原也是一個 RPC 寫回舊值。
   編輯儲存含順延是兩步（先 upsert 項目、再 RPC）；失敗會標記該項目，下次儲存強制重算並再跳預覽。單列編輯仍用樂觀更新與還原。
 - **影響分析（2c）**：純檢視、不寫入。有後續項目的列，名稱欄右端有一顆只有 `aria-label`（無文字）的小圖示，點了高亮該項目與所有下游、其他項目淡化；
   選到逾期且未完成的任務時，**假設今天完成**（今天不是工作日取前一個工作日）算出下游延後幾個工作日，時間軸畫虛線預計位置、左側標 `+N`、摘要列可展開清單；
@@ -447,7 +448,7 @@ Jim 回報淺色模式下卡片底色本來就接近白色，光暈原本的白�
 | `notifications` | 客戶通知；`type='customer_check'` 由另一專案的 `customer-check` Edge Function 寫入（見下方「AVA 表單」節），`hotel-project-dashboard.jsx` 的 `fetchCustomerNotifs` 讀取顯示 |
 
 Migrations：`supabase/migrations/`（`20260515_auth_schema` / `20260519_full_schema` / `20260520_push_subscriptions_refactor`；
-之後的見該目錄，時程相關為 `20261207_schedule_phase0`〔tasks 新欄位＋三張新表，含 GRANT＋RLS：僅 `@aiello.ai` 的 authenticated，anon 無權限〕、`20261207b_seed_work_calendars`〔假日資料〕與 `20261209_schedule_phase2b_rpc`〔RPC `schedule_apply_moves`，只新增函式、沒動資料表〕）。
+之後的見該目錄，時程相關為 `20261207_schedule_phase0`〔tasks 新欄位＋三張新表，含 GRANT＋RLS：僅 `@aiello.ai` 的 authenticated，anon 無權限〕、`20261207b_seed_work_calendars`〔假日資料〕與 `20261209_schedule_phase2b_rpc`〔RPC `schedule_apply_moves`，只新增函式、沒動資料表〕、`20261209b_schedule_phase3b_rpc`〔RPC `schedule_apply_template`，只新增函式〕）。
 **注意（2026-07-21）**：這三個 migration 只涵蓋 hotel-dashboard 自己用的表。AVA 表單另外用到的表
 （`hotel_form_config`／`hotel_team_members`／`aiello_team_members`／`phone_buttons`／`web_portal_users`／
 `floor_wifi_rooms`／`tmsp_space_rows`／`room_types`／`room_type_images`／`welcome_messages`）不在這幾個

@@ -17,6 +17,8 @@ import { newForm, formFromTask, buildDbRow, toStateTask, nextSortOrder, moveSibl
 import TaskEditor from "./TaskEditor.jsx";
 import ExportDialog from "./ExportDialog.jsx";
 import ShiftPreview from "./ShiftPreview.jsx";
+import TemplateDialog from "./TemplateDialog.jsx";
+import { TEMPLATES } from "./templates/index.js";
 import { CTA_CLASS } from "../glassFx.js";
 
 const ROW_H = 38;
@@ -50,6 +52,7 @@ export default function SchedulePage({ db, projectId, region, info, tasks, glass
   const [impactOpen, setImpactOpen] = useState(false); // 摘要列的延後清單：每次重新選取都先收合
   const setImpactId = (id) => { setImpactSel({ key: projectId, id }); setImpactOpen(false); };
   const [exporting, setExporting] = useState(false);
+  const [applyingTpl, setApplyingTpl] = useState(false); // 套用標準範本視窗（3b）
   const calKey = `${region || ""}|${projectId}`;
   const [calState, setCalState] = useState({ key: "", status: "loading", regionRows: [], projectRows: [], error: "" });
   // 換專案／地區時，舊的結果對不上 key，就視為載入中（不在 effect 內同步 setState）
@@ -197,6 +200,15 @@ export default function SchedulePage({ db, projectId, region, info, tasks, glass
       lastStart.current = range.startN;
     }
   }, [range.startN]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // ── 套用標準範本（3b）：RPC 已在資料庫一次寫完，這裡只把回傳的列併進畫面狀態 ──
+  const templateApplied = (res) => {
+    const added = res.tasks.map(toStateTask);
+    onTasksChange((prev) => [...prev, ...added.filter((t) => !prev.some((p) => p.id === t.id))]);
+    changeDeps((rows) => [...rows, ...res.deps.map(normalizeDep).filter((d) => !rows.some((r) => r.id === d.id))]);
+    setApplyingTpl(false);
+    showToast({ msg: `已${res.mode === "append" ? "附加" : "建立"}範本：${res.stageCount} 個階段、${res.itemCount} 個項目、${res.depCount} 條相依` });
+  };
 
   // ── 編輯：寫入 tasks 成功後才更新畫面狀態；失敗 throw，由編輯視窗顯示錯誤 ──
   const openNew = () => setEditor({ mode: "new", form: newForm({ today, cal: calendar }) });
@@ -773,6 +785,9 @@ export default function SchedulePage({ db, projectId, region, info, tasks, glass
           </p>
         </div>
         <div style={{ display: "flex", gap: 10, alignItems: "center" }}>
+        <button onClick={() => setApplyingTpl(true)} disabled={cal.status !== "ready" || dep.status !== "ready"} title="依產品套用標準時程範本"
+          style={{ background: "var(--surface)", color: "var(--text-mid)", border: "1px solid var(--border)", borderRadius: 8, padding: "8px 16px", fontSize: 13,
+            cursor: cal.status === "ready" && dep.status === "ready" ? "pointer" : "default", opacity: cal.status === "ready" && dep.status === "ready" ? 1 : 0.5, fontFamily: "inherit" }}>套用範本</button>
         <button onClick={() => setExporting(true)} disabled={cal.status === "loading" || !hasItems}
           style={{ background: "var(--surface)", color: "var(--text-mid)", border: "1px solid var(--border)", borderRadius: 8, padding: "8px 16px", fontSize: 13,
             cursor: cal.status === "loading" || !hasItems ? "default" : "pointer", opacity: cal.status === "loading" || !hasItems ? 0.5 : 1, fontFamily: "inherit" }}>匯出</button>
@@ -844,7 +859,7 @@ export default function SchedulePage({ db, projectId, region, info, tasks, glass
         <div style={{ ...glass, border: "1px solid var(--border)", borderRadius: 12, padding: "40px 0", textAlign: "center", fontSize: 13, color: "var(--text-mid)" }}>載入工作日曆…</div>
       ) : itemRows.length === 0 ? (
         <div style={{ ...glass, border: "1px solid var(--border)", borderRadius: 12, padding: "48px 24px", textAlign: "center", fontSize: 13, color: "var(--text-mid)", lineHeight: 1.8 }}>
-          這個專案還沒有任何任務或日期。<br/>按「＋ 新增項目」開始排時程，或在「專案資訊」填上線日。
+          這個專案還沒有任何任務或日期。<br/>按「套用範本」帶入標準時程，或按「＋ 新增項目」自己排，也可以在「專案資訊」填上線日。
         </div>
       ) : (
         <div style={{ ...glass, border: "1px solid var(--border)", borderRadius: 12, overflow: "hidden" }}>
@@ -895,6 +910,10 @@ export default function SchedulePage({ db, projectId, region, info, tasks, glass
       {shiftAsk && (
         <ShiftPreview heading={shiftAsk.heading} summary={shiftAsk.summary} moves={shiftAsk.moves} keptDone={shiftAsk.keptDone}
           allowOnly={shiftAsk.allowOnly} onlyLabel={shiftAsk.onlyLabel} cancelLabel={shiftAsk.cancelLabel} fmt={fmt} useEsc={useEsc} onChoose={chooseShift}/>
+      )}
+      {applyingTpl && (
+        <TemplateDialog templates={TEMPLATES} db={db} projectId={projectId} info={info} items={items} cal={calendar} today={today} fmt={fmt}
+          useEsc={useEsc} onApplied={templateApplied} onClose={() => setApplyingTpl(false)}/>
       )}
       {exporting && (
         <ExportDialog hotelName={info?.name} items={items} deps={depRows} cal={calendar} today={today} useEsc={useEsc} onClose={() => setExporting(false)}/>
