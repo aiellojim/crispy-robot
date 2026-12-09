@@ -4,6 +4,7 @@
 > 本檔內容於 2026-07-03 整理（commit `1046d95`），標註「未確認」者表示查證不到、待 Jim 補充。
 > 2026-12-08 補充：專案時程（`src/schedule/`）、「時程」分頁取代「任務紀錄」、`src/ime.js`。文中提到 `TasksTab` 處是歷史紀錄
 > （該元件已移除；要看舊版用還原點 `before-replace-tasks-tab`）。
+> 2026-12-09 補充：時程 Phase 2（相依、自動順延、影響分析、匯出箭頭）完成；行事曆改為唯讀；新增時程項目預設客戶可見。
 
 ## 概覽
 
@@ -14,7 +15,7 @@
 
 ## 前端結構
 
-- 主程式：`src/hotel-project-dashboard.jsx`（單一巨檔，約 5,900 行〔2026-12-08〕；精確行數見 `docs/jsx-map.md` 檔頭）。
+- 主程式：`src/hotel-project-dashboard.jsx`（單一巨檔，約 5,700 行〔2026-12-09〕；精確行數見 `docs/jsx-map.md` 檔頭）。
   **找功能位置一律先讀 `docs/jsx-map.md`，禁止整檔讀取。**
 - 新功能不再長進巨檔：時程在 `src/schedule/`（見下方「專案時程」），輸入法 Enter 判斷在 `src/ime.js`。
 - `src/App.jsx` 是 Vite 樣板殘留（counter 示範），與本專案無關，勿誤讀（2026-07-03 掃描確認）。
@@ -24,17 +25,18 @@
 0. 專案資訊 → 1. 第一批資料（基礎設定表 + FAQ + ACA） → 2. 第二批資料（Showcase + 廣告 + QR + GuestWeb）
 → 3. Jira 子任務 → 4. 時程 → 5. 總覽
 （2026-12-08：「時程」取代原本的「任務紀錄」，位置不變；原本最後面的「時程」分頁已移除。預設進入既有專案仍是 5 總覽。）
+從行事曆點任務事件進專案時開 4 時程：`App.handleOpen(id, step)` 存進 `openStep`，傳給 `ProjectDetail` 的 `initialStep`（2026-12-09）。
 
 ### 專案時程（2026-12-07 起，`src/schedule/`）
 規劃、決策與各 Phase 完成紀錄見 `docs/schedule-roadmap.md`；這裡只記會影響日後改動的架構事實。
-目前狀態：Phase 0（資料庫、假日、日期模組）與 Phase 1a–1d（唯讀、編輯、拖曳、客戶版匯出）完成，已取代任務紀錄；
-Phase 2a（相依：編輯視窗設前置任務、時間軸箭頭、違反標紅）已完成；2b 自動順延、2c 影響分析、2d 匯出箭頭、Phase 3（標準範本）、4（跨專案）尚未動工。
+目前狀態（2026-12-09）：Phase 0（資料庫、假日、日期模組）與 Phase 1a–1d（唯讀、編輯、拖曳、客戶版匯出）完成，已取代任務紀錄；
+Phase 2a–2d（相依、自動順延、影響分析、匯出箭頭）完成，2a／2b／2c 已由 Jim 驗收、2d 待驗收；Phase 3（標準範本）、4（跨專案）與「拖線建立相依」尚未動工。
 
 - **定位**：時程由 dashboard 自己持有，和 Jira 沒有資料連動；要算工作日；客戶只看匯出的 PDF／圖片，沒有入口網站。
 - **資料模型**：沿用 `tasks`，**日期仍放舊欄位**（里程碑 → `deadline`；任務／階段 → `period_start`／`period_end`），
-  所以 `CalendarPage`、`App` 的 handlers、`send-push` 讀寫 `tasks` 的方式完全沒變。新欄位：`kind`（task／milestone／phase；
+  所以 `send-push` 讀 `tasks` 的方式完全沒變。`CalendarPage` 原本也直接寫 `tasks`，2026-12-09 起改為唯讀（見下方「行事曆」）。新欄位：`kind`（task／milestone／phase；
   NULL 時依 `type` 推導，因為舊程式新增的列不帶這欄）、`parent_id`、`sort_order`、`pic`、`progress`（0–100）、`duration_wd`、`start_constraint`。
-  「是否完成」**只認 `completed`**：進度 100 ⇔ 已完成；未完成時最多顯示 99。客戶可見 = `is_internal = false`（新增項目預設 `true`）。
+  「是否完成」**只認 `completed`**：進度 100 ⇔ 已完成；未完成時最多顯示 99。客戶可見 = `is_internal = false`（**時程新增項目預設客戶可見**，2026-12-09 起；既有項目不動）。
 - **工作日**：`dates.js` 純函式（週六日休；`work_calendars` 地區假日＋`project_non_working_days` 單一專案休息日）。
   長度含起日；起訖一定落在工作日。假日資料目前只有台灣、新加坡、日本的 2026–2027，`verified_at` 尚未由 Jim 核對；
   **日曆要每年補**，排程超出涵蓋年份時頁面頂端會警告。`project_non_working_days` 已有表但還沒有編輯介面。
@@ -47,10 +49,14 @@ Phase 2a（相依：編輯視窗設前置任務、時間軸箭頭、違反標紅
   | `layout.js` | 時間軸範圍與座標換算（範圍前後留白：起點 −7 天、終點 +28 天） |
   | `taskModel.js` | 表單模型與驗證、儲存 payload、拖曳規劃（`planDrag`／`patchOf`／`undoPatchOf`） |
   | `graph.js` | 相依規則（純函式）：循環偵測、上下游、`evaluateDeps`（違反判斷）、`diffDeps`、前置選項與存檔前驗證 |
-  | `arrows.js` | 相依箭頭的折線路徑 `routeFS` |
+  | `arrows.js` | 相依箭頭的折線路徑 `routeFS`、`toPath`、`arrowHead`（時程頁與匯出共用） |
+  | `cascade.js` | 自動順延計算 `planCascade`（純函式） |
+  | `impact.js` | 影響分析 `impactOf`（純函式，沿用 `planCascade`） |
+  | `ModalShell.jsx` | 時程各視窗共用外框：標題與頁尾固定，內容區自己捲動（捲軸不貼圓角） |
+  | `ShiftPreview.jsx` | 順延預覽視窗（原日期 → 新日期、順延工作日數） |
   | `TaskEditor.jsx` | 新增／編輯視窗（單行輸入欄固定高 38px） |
-  | `SchedulePage.jsx` | 分頁本體：表格＋時間軸、縮放、拖曳、復原提示、匯出入口 |
-  | `exportSvg.js` | 客戶版版面（純函式，A3 橫向 SVG）與客戶可見過濾 |
+  | `SchedulePage.jsx` | 分頁本體：表格＋時間軸、縮放、拖曳、順延與影響分析、復原提示、匯出入口 |
+  | `exportSvg.js` | 客戶版版面（純函式，A3 橫向 SVG）、客戶可見過濾、匯出箭頭 |
   | `exportFile.js`／`ExportDialog.jsx` | PNG（2 倍）與 PDF（隱藏 iframe 列印）輸出、預覽視窗 |
 - **拖曳**：移動量以日曆天算、落點依方向對齊工作日；任務移動保持工作日數；階段拖動＝底下有日期的項目整批平移相同工作日。
   bar 以 `data-drag="id|mode"` 標記、由外層單一 `onPointerDown` 事件委派（直接把 ref 傳進 bar 的 handler 會觸發 `react-hooks/refs` lint 錯誤）。
@@ -58,10 +64,23 @@ Phase 2a（相依：編輯視窗設前置任務、時間軸箭頭、違反標紅
 - **效能／層級**：列與 bar 不套 `backdrop-filter`，只有外層容器套玻璃；編輯視窗、匯出視窗、復原提示都用 `createPortal`。
 - **匯出**：只含 `is_internal = false` 的任務與里程碑；階段當標題保留（日期只用被保留的後代彙總）；負責人、備註一律不出現；
   表頭 `<專案名稱> Project Timeline`；顏色固定、白底，不跟主題。專案資訊的日期（上線日、批次期限）只在畫面顯示，不寫進 `tasks`，也不會匯出。
-- **相依（Phase 2a）**：只有 FS＋lag（工作日，可為負），只在任務與里程碑之間；後續最早可開始日 = 前置終點之後第 (1+lag) 個工作日（`dates.fsEarliestStart`）。
-  在編輯視窗設定「前置任務」，時間軸畫箭頭，後續起日早於最早可開始日時箭頭標紅（**目前只標示，不自動順延**）。選單排除自己與自己的下游，存檔前再驗一次循環。
-  相依狀態由 `SchedulePage` 自己載入（不經 `App`）；相依錯誤不影響項目本身的儲存。匯出版面目前沒有箭頭。
-- **測試**：`npm test`（Node 內建 test runner，82 項）；`src/schedule` 與 `src/ime.js` 必須維持 eslint 乾淨。
+  **匯出箭頭（2d）**：只畫前置與後續都在匯出內、都有日期、在同一頁的 FS；一律中性灰、不標紅（違反相依是內部問題）；不補畫經過內部項目的間接相依；跨頁的畫不出來，視窗提示條數（`arrowSkipped`）。
+- **相依（2a）**：只有 FS＋lag（工作日，可為負），只在任務與里程碑之間（階段不能參與）；後續最早可開始日 = 前置終點之後第 (1+lag) 個工作日（`dates.fsEarliestStart`）。
+  在編輯視窗設定「前置任務」，時間軸畫箭頭（畫在 bar 底下、不攔截滑鼠），後續起日早於最早可開始日（違反）時箭頭標紅、列上出現「早於前置」標籤、頁面頂端警告。
+  選單排除自己與自己的下游，存檔前再驗一次循環。相依狀態由 `SchedulePage` 自己載入（不經 `App`）；相依錯誤不影響項目本身的儲存。
+- **自動順延（2b）**：`cascade.js` 的 `planCascade`。改了日期後沿相依往下游走，起日早於最早可開始日（多個前置取最晚）的下游整個往後推、**工作日長度不變**；
+  **只往後推、不往前拉**；不動使用者這次明確改的項目、已完成的項目（只列出「日期仍早於前置」）、沒有日期的項目、階段；依拓樸序計算；有循環時回報 `cycle` 不計算。
+  三個入口（編輯儲存、拖曳放開、頁面頂端警告的「預覽並順延」）**一律先預覽**（`ShiftPreview`）、確認才寫入。
+- **多列寫入一律走 RPC**：`schedule_apply_moves(p_project_id, p_moves jsonb)`（migration `20261209_schedule_phase2b_rpc`），一次更新多列、同一個 transaction、任一列失敗整批回滾；
+  `SECURITY INVOKER`（沿用 `tasks` 的 RLS，僅 `@aiello.ai` 的 authenticated，anon 無權限）；一次最多 500 列。拖曳含順延＝被拖項目與下游同一個 RPC；復原也是一個 RPC 寫回舊值。
+  編輯儲存含順延是兩步（先 upsert 項目、再 RPC）；失敗會標記該項目，下次儲存強制重算並再跳預覽。單列編輯仍用樂觀更新與還原。
+- **影響分析（2c）**：純檢視、不寫入。有後續項目的列，名稱欄右端有一顆只有 `aria-label`（無文字）的小圖示，點了高亮該項目與所有下游、其他項目淡化；
+  選到逾期且未完成的任務時，**假設今天完成**（今天不是工作日取前一個工作日）算出下游延後幾個工作日，時間軸畫虛線預計位置、左側標 `+N`、摘要列可展開清單；
+  只列「因為這個任務才延後」的項目（本來就違反相依的不算）。取消：再點圖示、Esc、點時間軸空白處、摘要列 ✕。Esc 走 `useEscClose`（window listener），圖示的 `onKeyDown` 只擋 Enter／空白鍵，不能擋 Esc。
+- **行事曆（2026-12-09 起唯讀）**：`CalendarPage` 只顯示任務、專案日期、Jira 到期日；不再新增／編輯／刪除任務。原因：它只寫 8 個舊欄位，會繞過時程規則（日期不對齊工作日、
+  改晚前置不跳順延預覽、`type` 與 `kind` 對不上）。點任務事件跳到該專案的時程分頁（`onOpenSchedule`）。**新增與修改任務一律在時程分頁。**
+  舊程式新增的列（`kind` 為 NULL、`sort_order` 預設 0）仍照 `type` 推導顯示在時程裡，排在最上層的最前面。
+- **測試**：`npm test`（Node 內建 test runner，111 項）；`src/schedule` 與 `src/ime.js` 必須維持 eslint 乾淨。
 
 ### 產品線與串接
 - 產品線：`AVA` / `AVT` / `ACA` / `TMSP` / `GW` / `KMS` / `SiteChat` / `XViewer`
@@ -71,15 +90,15 @@ Phase 2a（相依：編輯視窗設前置任務、時間軸箭頭、違反標紅
 
 ### zIndex 圖層順序
 日期格子(1) < Jira 狀態下拉(100) < 行事曆展開卡片(9999) < Global/專案頁 Header(10000)
-< 新增/編輯任務彈窗(20000)〔時程的編輯／匯出視窗同層〕 = 通知設定背板(20000) < 通知設定側邊欄(20001)
-< **時程復原提示條(20500，2026-12-08 新增)**
+< 時程的編輯／匯出視窗(20000)〔原行事曆任務彈窗已於 2026-12-09 移除〕 = 通知設定背板(20000) < 通知設定側邊欄(20001)
+< 順延預覽視窗(20400，2026-12-09 新增) < **時程復原／提示條(20500，2026-12-08 新增)**
 < **站內確認框 ConfirmHost(30000，2026-10-06 新增)** < 彩蛋覆蓋層(99997–99999)
 （AI 面板 19998/19999；通知設定面板現在掛在 App 層，主頁與專案頁共用。）
 
 ### 鍵盤／無障礙／確認框（2026-10-06 UX 改版）
 - **Esc 關閉**：`useEscClose(onClose[, active])`，全站只有一個 keydown listener，堆疊式（只關最上層；IME 組字中的 Esc 忽略）。
   新增彈窗／側邊面板／下拉時，在元件裡呼叫它即可。堆疊放在 `window.__escStack`（HMR 安全）。已掛：通知設定、站內通知、AI、客戶存取、
-  SiteChat、使用者設定、行事曆彈窗與展開卡片、Jira Epic 建立彈窗（進行中不可關）、Jira 狀態下拉、站內確認框。
+  SiteChat、使用者設定、行事曆展開卡片、時程的各視窗、Jira Epic 建立彈窗（進行中不可關）、Jira 狀態下拉、站內確認框。
 - **輸入法（IME）與 Enter**：任何「按 Enter 就觸發動作」的輸入框，一律用 `src/ime.js` 的 `useIme()`：
   `<input {...ime.props} onKeyDown={(e)=>{ if(e.key==="Enter" && !ime.isComposingKey(e)) submit(); }}/>`。
   原因：Chrome 在選字的 Enter 上 `isComposing` 為 true；Safari 先觸發 `compositionend` 才觸發 `keydown`（此時 `isComposing` 已是 false，`keyCode` 為 229），
@@ -126,7 +145,7 @@ Global Header、Overview 專案卡片已換成毛玻璃材質（`background:"var
 - Batch 1：ProjectDetail 自己的 Header（跟 Global Header 是不同元件，要分開改）。
 - Batch 2：共用的 `Card`／`OvCard`／`ProgressCard` 元件、HomePage 的統計卡＋篩選列（原本漏做，
   跟專案卡片一起補上）、Overview 專案卡片的光斑+傾斜互動。
-- Batch 3：所有 modal／側邊欄（NotificationPanel、InAppNotifModal、CalendarPage 任務 modal、
+- Batch 3：所有 modal／側邊欄（NotificationPanel、InAppNotifModal、CalendarPage 任務 modal〔已於 2026-12-09 移除〕、
   CustomerAccessPanel、SiteChatEbConsolePanel、Jira Epic bootstrap modal、UserSettingsPanel、
   AiPanel）。
 - Batch 4：ProjectDetail 的 tab nav bar、「客戶存取」按鈕、Overview 分頁內兩個沒有套用
@@ -137,7 +156,7 @@ Global Header、Overview 專案卡片已換成毛玻璃材質（`background:"var
   共用元件也要檢查有沒有在呼叫端被覆寫）、篩選/排序/類型切換按鈕。LoginPage 的登入卡片一併補上
   （不在原始批次規劃內，是順手做的一致性修正）。
 - Batch 5：CalendarPage 的整月格線外層容器、展開日期的浮動清單、月份事件清單容器、上下月按鈕、
-  任務 modal 的取消按鈕跟類型切換按鈕。**個別日期格子本身維持不透明純色**（2026-10-06 更新：改成透明，讓外層容器的玻璃透出來——不透明格子把外層 `GLASS` 整片蓋住了；今天＝`--accent-subtle`、非本月＝`--lg-dim`，仍不在格子上各自套 backdrop-filter，見 `todo.md`）（`isToday`/平日/非本月
+  任務 modal 的取消按鈕跟類型切換按鈕（該 modal 已於 2026-12-09 移除）。**個別日期格子本身維持不透明純色**（2026-10-06 更新：改成透明，讓外層容器的玻璃透出來——不透明格子把外層 `GLASS` 整片蓋住了；今天＝`--accent-subtle`、非本月＝`--lg-dim`，仍不在格子上各自套 backdrop-filter，見 `todo.md`）（`isToday`/平日/非本月
   三種底色是功能性狀態標示，不是「卡片」，而且 42 個格子各自套 `backdrop-filter` 在效能跟視覺
   密度上都不合理，比照其他地方「列表內的個別 row 維持純色、只有外層容器玻璃化」的既有判斷）。
 - Batch 6（跟 Batch 4/5 合併執行，沒有另外切）：次要/外框按鈕（原本 `background:C.white` 的
@@ -417,7 +436,7 @@ Jim 回報淺色模式下卡片底色本來就接近白色，光暈原本的白�
 |---|---|
 | `projects` | 飯店專案基本資訊 |
 | `project_progress` | 各專案 checklist 勾選狀態、備註、資料表連結（JSONB，見硬規則） |
-| `tasks` | 專案時程項目（原「任務紀錄」；`kind` 為 task／milestone／phase，舊資料 deadline 型 → milestone、period 型 → task；見「專案時程」）。行事曆與 `send-push` 也讀這張表 |
+| `tasks` | 專案時程項目（原「任務紀錄」；`kind` 為 task／milestone／phase，舊資料 deadline 型 → milestone、period 型 → task；見「專案時程」）。`send-push` 也讀這張表；行事曆唯讀顯示（2026-12-09 起） |
 | `task_dependencies` | 任務相依（`predecessor_id`／`successor_id`／`type`＝FS／`lag_wd`；同一對不可重複、不可自己指自己；任一端的 `tasks` 被刪時外鍵 cascade 一併刪除）。時程分頁讀寫（2026-12-08 起） |
 | `work_calendars` | 地區假日與補班日（`kind`＝holiday／workday；`verified_at` 待 Jim 核對）。目前台灣、新加坡、日本，2026–2027 |
 | `project_non_working_days` | 單一專案的自訂休息日（例如飯店封館期）。表已建立，**還沒有編輯介面** |
@@ -427,7 +446,7 @@ Jim 回報淺色模式下卡片底色本來就接近白色，光暈原本的白�
 | `notifications` | 客戶通知；`type='customer_check'` 由另一專案的 `customer-check` Edge Function 寫入（見下方「AVA 表單」節），`hotel-project-dashboard.jsx` 的 `fetchCustomerNotifs` 讀取顯示 |
 
 Migrations：`supabase/migrations/`（`20260515_auth_schema` / `20260519_full_schema` / `20260520_push_subscriptions_refactor`；
-之後的見該目錄，時程相關為 `20261207_schedule_phase0`〔tasks 新欄位＋三張新表，含 GRANT＋RLS：僅 `@aiello.ai` 的 authenticated，anon 無權限〕與 `20261207b_seed_work_calendars`〔假日資料〕）。
+之後的見該目錄，時程相關為 `20261207_schedule_phase0`〔tasks 新欄位＋三張新表，含 GRANT＋RLS：僅 `@aiello.ai` 的 authenticated，anon 無權限〕、`20261207b_seed_work_calendars`〔假日資料〕與 `20261209_schedule_phase2b_rpc`〔RPC `schedule_apply_moves`，只新增函式、沒動資料表〕）。
 **注意（2026-07-21）**：這三個 migration 只涵蓋 hotel-dashboard 自己用的表。AVA 表單另外用到的表
 （`hotel_form_config`／`hotel_team_members`／`aiello_team_members`／`phone_buttons`／`web_portal_users`／
 `floor_wifi_rooms`／`tmsp_space_rows`／`room_types`／`room_type_images`／`welcome_messages`）不在這幾個
@@ -507,7 +526,7 @@ migration 檔裡，是透過 Supabase MCP／Dashboard 直接建的，本 repo �
 ## 還原點（git tags，2026-07-03 實查）
 
 `before-jira-bootstrap`、`jira-bootstrap-stable`、`before-phase-C-ui-redesign`、
-`before-push-subscriptions-refactor`、`before-web-push-encryption`、`before-harness-setup`、`before-organic-loader-2026-10-06`、`before-glass-v2-2026-10-06`、`before-cta-tabicons-2026-10-06`；2026-12 起：`before-schedule-phase0`（時程 schema 前）、`before-replace-tasks-tab`（「時程」取代「任務紀錄」前，要找回舊 `TasksTab` 看這個）。
+`before-push-subscriptions-refactor`、`before-web-push-encryption`、`before-harness-setup`、`before-organic-loader-2026-10-06`、`before-glass-v2-2026-10-06`、`before-cta-tabicons-2026-10-06`；2026-12 起：`before-schedule-phase0`（時程 schema 前）、`before-replace-tasks-tab`（「時程」取代「任務紀錄」前，要找回舊 `TasksTab` 看這個）、`before-schedule-phase2`／`2b`／`2c`／`2d`（相依、自動順延、影響分析、匯出箭頭前）、`before-calendar-readonly`（行事曆改唯讀前，要找回行事曆的新增／編輯／刪除任務看這個）。
 慣例：任何重大改動前先打描述性 tag（`/checkpoint`）。
 
 ## AI 人設切換（execute order 66 / go rogue）
