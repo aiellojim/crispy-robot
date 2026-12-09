@@ -21,7 +21,7 @@
 |---|---|---|
 | `const sb = createClient` | 5–8 | Supabase client 單例 |
 | `PRODUCTS` / `INTEGRATIONS` / `COUNTRIES` / `PRODUCT_COLORS` | 11–17 | 產品、串接、國家清單與產品顏色 |
-| `BASIC_ITEMS` / `FAQ_ITEMS` / `ACA_ITEM` / `BATCH2_ITEMS` / `GW_ITEM` | 19–27 | 各階段 checklist 項目定義與 link key |
+| `BASIC_ITEMS` / `FAQ_ITEMS` / `FAQ_LABEL` / `ACA_ITEM` / `BATCH2_ITEMS` / `GW_ITEM` | 19–27 | 各階段 checklist 項目定義與 link key；`FAQ_LABEL`＝畫面上顯示的「KMS 及後端設定」（DB key 仍是 faq） |
 | `CAL_COLORS` | 30–37 | 行事曆事件顏色 |
 | `const C = {` | 39–58 | 全域顏色 / 樣式 token（2026-08-05 已完成 C.blue→C.accent 改名） |
 | `baseInput` | 59–64 | 共用 input 基礎樣式 |

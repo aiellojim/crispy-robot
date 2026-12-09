@@ -53,6 +53,8 @@ const PRODUCT_COLORS = {
 // 由 hasTmsp 單獨控制顯示（見 getFlags / canBatch1 / ProjectDetail 內的 TMS Pro Card）。
 const BASIC_ITEMS  = ["房型及機台擺放位置圖片","需申請後台權限的 email 帳號","樓層房號表及 WiFi 資訊","機台重啟（Check out）方式","是否需開啟打掃 & 勿擾功能","通話快捷鍵設定 & 分機提供","歡迎畫面背景","歡迎詞填寫","後台服務功能設定 & 送物 / 修繕項目清單"];
 const FAQ_TV_ITEM  = "電視頻道設定（若串接項目不含 IPTV 則不用填寫）";
+// 顯示名稱（2026-12-09 起 FAQ 表統一在 KMS 維護，且含不靠 KMS 的後端設定項目）；DB key / 變數名稱維持 faq*
+const FAQ_LABEL    = "KMS 及後端設定";
 const FAQ_ITEMS    = ["飯店基本資訊","飯店內設施","飯店提供之服務","入住規則","備品清單",FAQ_TV_ITEM,"特別推薦美食景點"];
 const ACA_ITEM     = "轉接情境與歡迎詞設定";
 const ACA_LINK_KEY = "acaScenario";
@@ -2185,7 +2187,7 @@ const HomePage = ({ projects, onOpen, onDelete, onOpenNotif, meName }) => {
                       </div>}
                     {(hasAva||hasGw) && <div style={{ display:"flex", alignItems:"center", gap:5 }}>
                         <span style={{ width:7,height:7,borderRadius:"50%",background:C.amber,flexShrink:0 }}/>
-                        <span style={{ fontSize:12,color:C.textLight }}>FAQ</span>
+                        <span style={{ fontSize:12,color:C.textLight }}>{FAQ_LABEL}</span>
                         <span style={{ fontSize:12,color:C.amber,fontWeight:400,fontFamily:"'DM Mono',monospace" }}>{faqDone}/{hasIptv?FAQ_ITEMS.length:FAQ_ITEMS.length-1}</span>
                       </div>}
                     {hasAca && <div style={{ display:"flex", alignItems:"center", gap:5 }}>
@@ -2763,7 +2765,7 @@ const AiPanel = ({ projects, allTasks, userName, onClose, onOpenProject }) => {
         p.info.notes && `  專案備注:${p.info.notes}`,
         ...p.info.integrations.filter(k=>p.info.integrationNotes?.[k]).map(k=>`  串接備注[${k}]:${p.info.integrationNotes[k]}`),
         ...Object.entries(p.basicNotes??{}).filter(([,v])=>v).map(([k,v])=>`  基礎設定備注[${k}]:${v}`),
-        ...Object.entries(p.faqNotes??{}).filter(([,v])=>v).map(([k,v])=>`  FAQ備注[${k}]:${v}`),
+        ...Object.entries(p.faqNotes??{}).filter(([,v])=>v).map(([k,v])=>`  ${FAQ_LABEL}備注[${k}]:${v}`),
         ...Object.entries(p.batch2Notes??{}).filter(([,v])=>v).map(([k,v])=>`  第二批備注[${k}]:${v}`),
       ].filter(Boolean);
 
@@ -2772,7 +2774,7 @@ const AiPanel = ({ projects, allTasks, userName, onClose, onOpenProject }) => {
         `  產品:${prods} 串接:${intgs} 完成度:${pct}%`,
         `  ${[launch,dl1,dl2].filter(Boolean).join(" ")}`,
         uncheckedBasic.length  ? `  基礎設定未完成(${uncheckedBasic.length}):${uncheckedBasic.join("、")}` : "  基礎設定:全部完成",
-        uncheckedFaq.length    ? `  FAQ未完成(${uncheckedFaq.length}):${uncheckedFaq.join("、")}` : "  FAQ:全部完成",
+        uncheckedFaq.length    ? `  ${FAQ_LABEL}未完成(${uncheckedFaq.length}):${uncheckedFaq.join("、")}` : `  ${FAQ_LABEL}:全部完成`,
         uncheckedBatch2.length ? `  第二批未完成(${uncheckedBatch2.length}):${uncheckedBatch2.join("、")}` : "  第二批:全部完成",
         notesLines.length ? notesLines.join("\n") : "",
         `  任務列表:\n${taskSummary}`,
@@ -4465,7 +4467,7 @@ const ProjectDetail = ({ project, isNew, onUpdate, onBack, onDelete, allPics, se
                 )}
                 {(hasAva||hasGw)&&(
                   <Card>
-                    <SectionCount title="FAQ 資料表" checked={faqCount} total={activeFaq.length} color={C.amber}/>
+                    <SectionCount title={FAQ_LABEL} checked={faqCount} total={activeFaq.length} color={C.amber}/>
                     {activeFaq.map(item=>(
                       <div key={item} style={{ marginBottom:8 }}>
                         <CheckRow label={item} checked={!!faqChecked[item]} onChange={()=>toggleCheck(setFaqChecked, item, "faq_checked")} color={C.amber}/>
@@ -4597,7 +4599,7 @@ const ProjectDetail = ({ project, isNew, onUpdate, onBack, onDelete, allPics, se
             {(info.batch1Deadline||info.batch2Deadline)&&(
               <div style={{ display:"grid", gridTemplateColumns:"1fr 1fr", gap:14, marginBottom:20 }}>
                 {[
-                  { label:"第一批資料期限", date:info.batch1Deadline, sub:"基礎設定 ＋ FAQ", color:C.green, tintVar:"var(--green-subtle)" },
+                  { label:"第一批資料期限", date:info.batch1Deadline, sub:`基礎設定 ＋ ${FAQ_LABEL}`, color:C.green, tintVar:"var(--green-subtle)" },
                   { label:"第二批資料期限", date:info.batch2Deadline, sub:"Showcase ＋ 廣告 ＋ QR", color:C.purple, tintVar:"var(--purple-subtle)" },
                 ].map(({ label, date, sub, color, tintVar })=>(
                   // 玻璃＋同色系淡色疊層（跟第二批資料卡片完成態同一做法），不再用不透明的 xxxLight 底色
@@ -4617,7 +4619,7 @@ const ProjectDetail = ({ project, isNew, onUpdate, onBack, onDelete, allPics, se
               {hasAva&&<ProgressCard label="基礎設定資料表" checked={basicCount} total={BASIC_ITEMS.length} color={C.green}/>}
               {hasAca&&<ProgressCard label="ACA 設定" checked={acaCount} total={1} color={PRODUCT_COLORS.ACA}/>}
               {hasTmsp&&<ProgressCard label="TMS Pro 設定" checked={tmspCount} total={1} color={PRODUCT_COLORS.TMSP}/>}
-              {(hasAva||hasGw)&&<ProgressCard label="FAQ 資料表" checked={faqCount} total={activeFaq.length} color={C.amber}/>}
+              {(hasAva||hasGw)&&<ProgressCard label={FAQ_LABEL} checked={faqCount} total={activeFaq.length} color={C.amber}/>}
               {(hasAva||hasGw)&&<ProgressCard label="第二批資料" checked={b2Count+gwCount} total={(hasAva?BATCH2_ITEMS.length:0)+(hasGw?1:0)} color={C.purple}/>}
             </div>
             {info.name&&(
@@ -4800,7 +4802,7 @@ const ProjectDetail = ({ project, isNew, onUpdate, onBack, onDelete, allPics, se
                 </OvCard>
               )}
               {(hasAva||hasGw)&&(
-                <OvCard title="FAQ 資料表" color={C.amber} linkKey="faq" sheetLinks={sheetLinks}>
+                <OvCard title={FAQ_LABEL} color={C.amber} linkKey="faq" sheetLinks={sheetLinks}>
                   {activeFaq.map(item=><OvCheckRow key={item} label={item} checked={faqChecked[item]} note={faqNotes[item]} color={C.amber}/>)}
                   {!hasIptv&&<div style={{ display:"flex", alignItems:"center", gap:8, padding:"8px 0", opacity:0.5 }}>
                     <span style={{ fontSize:13, color:C.border }}>—</span>

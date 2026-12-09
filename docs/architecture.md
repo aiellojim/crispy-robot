@@ -22,7 +22,7 @@
 - Service Worker：`public/sw.js`（Web Push 用）。
 
 ### 專案頁 Tab 順序
-0. 專案資訊 → 1. 第一批資料（基礎設定表 + FAQ + ACA） → 2. 第二批資料（Showcase + 廣告 + QR + GuestWeb）
+0. 專案資訊 → 1. 第一批資料（基礎設定表 + KMS 及後端設定 + ACA） → 2. 第二批資料（Showcase + 廣告 + QR + GuestWeb）
 → 3. Jira 子任務 → 4. 時程 → 5. 總覽
 （2026-12-08：「時程」取代原本的「任務紀錄」，位置不變；原本最後面的「時程」分頁已移除。預設進入既有專案仍是 5 總覽。）
 從行事曆點任務事件進專案時開 4 時程：`App.handleOpen(id, step)` 存進 `openStep`，傳給 `ProjectDetail` 的 `initialStep`（2026-12-09）。

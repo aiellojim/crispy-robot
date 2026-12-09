@@ -92,6 +92,14 @@
 - 範本內容由 Jim 提供（目前沒有現成的標準天數，不自行編造）；套用後可自由增刪改，客製工程項目直接加列。
 - 可指定 kick-off 日或上線日，正推或倒推排程。
 
+### Phase 3 決定（Jim，2026-12-09）
+
+1. **先做 ACA**（含共同核心與 PBX 串接模組），其他產品在 ACA 驗證後依序加入。
+2. **產品清單以本節為準（8 個）**：AVA／AVT／ACA／TMSP／GW／KMS／SiteChat／XViewer。專案說明文件與 Jira 範本只列 6 個，屬舊資料。
+3. **範本放 repo**（JSON 檔，第一版不做資料庫與編輯介面）。填寫用的空白檔：`docs/templates/aca-template-input.xlsx`。
+4. **排程方向**：上線日實務上不一定照合約，常由我們依所需時間決定，所以預設改為「從 kick-off 往後排，算出最早上線日」；「指定上線日往回推、檢查來不來得及」保留為第二種模式。
+5. **前端顯示名稱**：原「FAQ 資料表」改為「KMS 及後端設定」（FAQ 表現在統一在 KMS 維護，且原本含不靠 KMS 的後端項目）。只改顯示文字；DB 欄位 `faq_checked`／`faq_notes`／`sheet_links.faq` 與變數 `faq*` 不動。SiteChat 的「FAQ Cards」是另一個東西，沒有改。Jira 子任務範本（jira-proxy）裡的 "FAQ import" 字串也沒有改。
+
 ## Phase 4：跨專案與維運（視需求排序）
 
 - 全專案總時程（依專案或 PIC 分泳道）；PIC 工作量視圖。
