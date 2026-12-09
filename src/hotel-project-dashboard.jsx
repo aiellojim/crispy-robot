@@ -1484,7 +1484,7 @@ const InAppNotifModal = ({ urgentNotifs, customerNotifs, onClose, onProjectOpen 
 };
 
 // ─── Calendar Page ─────────────────────────────────────────────
-const CalendarPage = ({ projects, allTasks, onTaskAdded, onTaskDeleted, accessToken }) => {
+const CalendarPage = ({ projects, allTasks, onOpenSchedule, accessToken }) => {
   const today = new Date();
   const [year,        setYear]        = useState(today.getFullYear());
   const [month,       setMonth]       = useState(today.getMonth());
@@ -1528,37 +1528,9 @@ const CalendarPage = ({ projects, allTasks, onTaskAdded, onTaskDeleted, accessTo
   const [expandedDay, setExpandedDay] = useState(null);
   const [expandedPos, setExpandedPos] = useState(null);
   const gridRef = useRef(null);
-  const [modal,       setModal]       = useState(null);
-  const [draft,       setDraft]       = useState({ projectId:"", name:"", description:"", type:"deadline", deadline:"", period_start:"", period_end:"", url:"", is_internal:true });
-  const [saving,      setSaving]      = useState(false);
-
-  const openAddModal  = (dateStr) => { setDraft({ projectId:projects[0]?.id||"", name:"", description:"", type:"deadline", deadline:dateStr, period_start:dateStr, period_end:"", url:"", is_internal:true }); setModal({ mode:"add", date:dateStr }); };
-  const openEditModal = (task)    => { setDraft({ projectId:task.project_id, name:task.name, description:task.description||"", type:task.type, deadline:task.deadline||"", period_start:task.period_start||"", period_end:task.period_end||"", url:task.url||"", is_internal:task.is_internal??true, taskId:task.id }); setModal({ mode:"edit", date:task.deadline||task.period_start||task.period_end||"" }); };
-  const closeModal    = ()        => { setModal(null); setSaving(false); };
-  useEscClose(closeModal, !!modal);
+  // 2026-12-09：行事曆改為唯讀瀏覽。新增、編輯、刪除任務一律進專案頁的「時程」分頁（日期對齊、相依與順延預覽都在那邊），
+  // 行事曆只負責快速看各案的日期；點任務事件會跳到該專案的時程分頁。
   useEscClose(() => { setExpandedDay(null); setExpandedPos(null); }, expandedDay !== null);
-
-  const deleteTask = async (taskId) => {
-    if (!(await askConfirm({ title:"刪除任務", message:"確定要刪除此任務嗎？此操作無法還原。", confirmLabel:"刪除" }))) return;
-    setExpandedDay(null); setExpandedPos(null); closeModal();
-    await sb.from("tasks").delete().eq("id", taskId);
-    onTaskDeleted(taskId);
-  };
-
-  const saveTask = async () => {
-    if (!draft.projectId || !draft.name.trim()) return;
-    setSaving(true);
-    if (modal.mode==="add") {
-      const task = { id:crypto.randomUUID(), project_id:draft.projectId, name:draft.name.trim(), description:draft.description, type:draft.type, deadline:draft.type==="deadline"?(draft.deadline||null):null, period_start:draft.type==="period"?(draft.period_start||null):null, period_end:draft.type==="period"?(draft.period_end||null):null, url:draft.url||"", is_internal:draft.is_internal??true };
-      const { error } = await sb.from("tasks").insert(task);
-      if (!error) onTaskAdded(task, false);
-    } else {
-      const updates = { name:draft.name.trim(), description:draft.description, type:draft.type, deadline:draft.type==="deadline"?(draft.deadline||null):null, period_start:draft.type==="period"?(draft.period_start||null):null, period_end:draft.type==="period"?(draft.period_end||null):null, url:draft.url||"", is_internal:draft.is_internal??true };
-      await sb.from("tasks").update(updates).eq("id", draft.taskId);
-      onTaskAdded({ ...updates, id:draft.taskId, project_id:draft.projectId }, true);
-    }
-    closeModal();
-  };
 
   const toggleFilter = (k) => setFilters(f=>({ ...f, [k]:!f[k] }));
 
@@ -1608,108 +1580,8 @@ const CalendarPage = ({ projects, allTasks, onTaskAdded, onTaskDeleted, accessTo
   const dayNames=["日","一","二","三","四","五","六"];
   const realTodayStr=`${today.getFullYear()}-${String(today.getMonth()+1).padStart(2,"0")}-${String(today.getDate()).padStart(2,"0")}`;
 
-  const ModalContent = modal ? (
-    <div style={{ position:"fixed", inset:0, background:"rgba(0,0,0,0.15)", zIndex:20000, display:"flex", alignItems:"center", justifyContent:"center", padding:24 }}
-      onClick={e=>{ if(e.target===e.currentTarget) closeModal(); }}>
-      <div style={{ ...GLASS,
-        borderRadius:12, padding:28, width:"100%", maxWidth:520,
-        boxShadow:MODAL_SHADOW, animation:"fadeIn 0.2s ease" }}>
-        <div style={{ display:"flex", alignItems:"center", justifyContent:"space-between", marginBottom:24 }}>
-          <div>
-            <h3 style={{ fontSize:16, fontWeight:500, color:C.text, margin:"0 0 4px" }}>{modal.mode==="add"?"新增任務":"編輯任務"}</h3>
-            <div style={{ fontSize:12, color:C.textLight }}>{fmtDate(modal.date)}</div>
-          </div>
-          <CloseButton onClick={closeModal} color={C.textLight}/>
-        </div>
-        {modal.mode==="add" && (
-          <div style={{ marginBottom:16 }}>
-            <label style={{ display:"block", fontSize:11, letterSpacing:1.5, color:C.textMid, textTransform:"uppercase", marginBottom:7, fontWeight:400 }}>歸屬專案</label>
-            <select value={draft.projectId} onChange={e=>setDraft(d=>({ ...d, projectId:e.target.value }))}
-              style={{ ...baseInput, padding:"10px 32px 10px 14px", appearance:"none", backgroundImage:`url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 12 12'%3E%3Cpath fill='%2394a3b8' d='M6 8L1 3h10z'/%3E%3C/svg%3E")`, backgroundRepeat:"no-repeat", backgroundPosition:"right 10px center", cursor:"pointer" }}
-              onFocus={e=>(e.target.style.borderColor=C.accent)} onBlur={e=>(e.target.style.borderColor=C.border)}>
-              {projects.map(p=><option key={p.id} value={p.id}>{p.info.name||"（未命名）"}{p.info.hotelId?` #${p.info.hotelId}`:""}</option>)}
-            </select>
-          </div>
-        )}
-        <div style={{ marginBottom:16 }}>
-          <label style={{ display:"block", fontSize:11, letterSpacing:1.5, color:C.textMid, textTransform:"uppercase", marginBottom:7, fontWeight:400 }}>任務名稱 *</label>
-          <input value={draft.name} onChange={e=>setDraft(d=>({ ...d, name:e.target.value }))} placeholder="輸入任務名稱" style={baseInput}
-            onFocus={e=>(e.target.style.borderColor=C.accent)} onBlur={e=>(e.target.style.borderColor=C.border)}/>
-        </div>
-        <div style={{ marginBottom:16 }}>
-          <label style={{ display:"block", fontSize:11, letterSpacing:1.5, color:C.textMid, textTransform:"uppercase", marginBottom:7, fontWeight:400 }}>內容概述</label>
-          <textarea value={draft.description} onChange={e=>setDraft(d=>({ ...d, description:e.target.value }))} placeholder="描述任務目標或相關說明…" rows={3}
-            style={{ ...baseInput, resize:"vertical", minHeight:72 }}
-            onFocus={e=>(e.target.style.borderColor=C.accent)} onBlur={e=>(e.target.style.borderColor=C.border)}/>
-        </div>
-        <div style={{ marginBottom:16 }}>
-          <label style={{ display:"block", fontSize:11, letterSpacing:1.5, color:C.textMid, textTransform:"uppercase", marginBottom:7, fontWeight:400 }}>相關連結（選填）</label>
-          <input type="url" value={draft.url} onChange={e=>setDraft(d=>({ ...d, url:e.target.value }))} placeholder="https://…" style={baseInput}
-            onFocus={e=>(e.target.style.borderColor=C.accent)} onBlur={e=>(e.target.style.borderColor=C.border)}/>
-          {draft.url && !draft.url.startsWith("http") && <div style={{ marginTop:5, fontSize:12, color:C.red }}>⚠️ 請確認連結以 http 或 https 開頭</div>}
-        </div>
-        <div style={{ marginBottom:16 }}>
-          <label style={{ display:"block", fontSize:11, letterSpacing:1.5, color:C.textMid, textTransform:"uppercase", marginBottom:8, fontWeight:400 }}>類型</label>
-          <div style={{ display:"flex", gap:8 }}>
-            {[{ v:"deadline", ico:"pin", text:"期限" },{ v:"period", ico:"repeat", text:"週期" }].map(({ v, ico, text })=>(
-              <button key={v} onClick={()=>setDraft(d=>({ ...d, type:v }))}
-                style={{ padding:"7px 18px", borderRadius:8, fontFamily:"inherit", fontSize:13, fontWeight:400, cursor:"pointer", transition:"all 0.15s", border:`1.5px solid ${draft.type===v?C.accent:C.border}`, ...glassToggle(draft.type===v, C.accent), color:draft.type===v?"var(--on-solid)":C.textMid, display:"flex", alignItems:"center", gap:5 }}><Ico name={ico} size={13} color="currentColor"/>{text}</button>
-            ))}
-          </div>
-        </div>
-        {draft.type==="deadline" ? (
-          <div style={{ marginBottom:20 }}>
-            <label style={{ display:"block", fontSize:11, letterSpacing:1.5, color:C.textMid, textTransform:"uppercase", marginBottom:7, fontWeight:400 }}>截止日期</label>
-            <input type="date" value={draft.deadline} onChange={e=>setDraft(d=>({ ...d, deadline:e.target.value }))} style={{ ...baseInput, width:"auto" }}
-              onFocus={e=>(e.target.style.borderColor=C.amber)} onBlur={e=>(e.target.style.borderColor=C.border)}/>
-          </div>
-        ) : (
-          <div style={{ display:"grid", gridTemplateColumns:"1fr 1fr", gap:12, marginBottom:20 }}>
-            <div>
-              <label style={{ display:"block", fontSize:11, letterSpacing:1.5, color:C.green, textTransform:"uppercase", marginBottom:7, fontWeight:400 }}>開始日期</label>
-              <input type="date" value={draft.period_start} onChange={e=>setDraft(d=>({ ...d, period_start:e.target.value }))} style={{ ...baseInput, borderColor:C.border, background:C.greenLight }}
-                onFocus={e=>(e.target.style.borderColor=C.green)} onBlur={e=>(e.target.style.borderColor=C.border)}/>
-            </div>
-            <div>
-              <label style={{ display:"block", fontSize:11, letterSpacing:1.5, color:C.purple, textTransform:"uppercase", marginBottom:7, fontWeight:400 }}>結束日期</label>
-              <input type="date" value={draft.period_end} onChange={e=>setDraft(d=>({ ...d, period_end:e.target.value }))} style={{ ...baseInput, borderColor:C.border, background:C.purpleLight }}
-                onFocus={e=>(e.target.style.borderColor=C.purple)} onBlur={e=>(e.target.style.borderColor=C.border)}/>
-            </div>
-          </div>
-        )}
-        {/* is_internal toggle */}
-        <div style={{ display:"flex", alignItems:"center", justifyContent:"space-between",
-          padding:"14px 0", borderTop:`1px solid ${C.border}`, marginBottom:4 }}>
-          <div>
-            <div style={{ fontSize:12, fontWeight:400, color:C.text }}>對客戶公開</div>
-            <div style={{ fontSize:12, color:C.textLight, marginTop:2 }}>
-              {draft.is_internal ? "僅限內部可見" : "客戶端儀表可見"}
-            </div>
-          </div>
-          <button role="switch" aria-checked={!draft.is_internal} aria-label="對客戶公開" onClick={()=>setDraft(d=>({ ...d, is_internal:!d.is_internal }))}
-            style={{ position:"relative", width:44, height:24, borderRadius:12, border:"none",
-              background:draft.is_internal?C.borderMid:C.green, cursor:"pointer",
-              transition:"background 0.2s", flexShrink:0 }}>
-            <div style={{ position:"absolute", top:3, left:draft.is_internal?3:23, width:18, height:18,
-              borderRadius:"50%", background:"#fff", transition:"left 0.2s",
-              boxShadow:"0 1px 3px rgba(0,0,0,0.2)" }}/>
-          </button>
-        </div>
-        <div style={{ display:"flex", justifyContent:"flex-end", gap:10 }}>
-          <button onClick={closeModal} style={{ ...GLASS, color:C.textMid, border:`1px solid ${C.border}`, borderRadius:8, padding:"10px 20px", fontSize:14, cursor:"pointer", fontFamily:"inherit" }}>取消</button>
-          <button onClick={saveTask} disabled={!draft.name.trim()||saving} className={CTA_CLASS}
-            style={{ background:!draft.name.trim()||saving?C.borderMid:C.accent, color:"var(--on-accent)", borderRadius:8, padding:"10px 24px", fontSize:14, fontWeight:500, cursor:!draft.name.trim()||saving?"not-allowed":"pointer", fontFamily:"inherit", boxShadow:draft.name.trim()&&!saving?`0 2px 8px ${C.accent}40`:"none", transition:"all 0.15s" }}>
-            {saving?"儲存中…":modal.mode==="add"?"新增任務":"儲存變更"}
-          </button>
-        </div>
-      </div>
-    </div>
-  ) : null;
-
   return (
     <div style={{ padding:"32px 40px 80px", maxWidth:1200, margin:"0 auto" }}>
-      {ModalContent}
-
       {/* Header */}
       <div style={{ display:"flex", alignItems:"center", justifyContent:"space-between", marginBottom:24, flexWrap:"wrap", gap:16 }}>
         <div style={{ display:"flex", alignItems:"center", gap:16 }}>
@@ -1777,27 +1649,21 @@ const CalendarPage = ({ projects, allTasks, onTaskAdded, onTaskDeleted, accessTo
                     position:"relative", zIndex:1 }}>
                   {d && (
                     <>
-                      {/* Date + add button */}
+                      {/* Date */}
                       <div style={{ display:"flex", alignItems:"center", justifyContent:"space-between", marginBottom:4, flexShrink:0 }}>
                         {isToday
                           ? <span style={{ background:C.accent, color:"var(--on-accent)", borderRadius:"50%", width:22, height:22, display:"inline-flex", alignItems:"center", justifyContent:"center", fontSize:12, fontWeight:500 }}>{d}</span>
                           : <span style={{ fontSize:13, color:col }}>{d}</span>}
-                        {projects.length>0 && (
-                          <button aria-label="新增任務" onClick={e=>{ e.stopPropagation(); openAddModal(k); }}
-                            style={{ background:"none", border:`1px solid ${C.border}`, borderRadius:6, width:18, height:18, display:"flex", alignItems:"center", justifyContent:"center", cursor:"pointer", fontSize:12, color:C.textLight, padding:0, lineHeight:1, flexShrink:0, transition:"all 0.15s" }}
-                            className="hv-fill"
-                            title="新增任務">+</button>
-                        )}
                       </div>
                       {/* Event labels */}
                       <div style={{ display:"flex", flexDirection:"column", gap:3, flex:1, overflow:"hidden" }}>
                         {dayEvents.slice(0,2).map((ev,ei)=>(
                           <div key={ei} title={`${ev.label} — ${ev.sub}`}
-                            onClick={e=>{ e.stopPropagation(); if(ev.taskId) openEditModal(ev.taskObj); else if(ev.jiraUrl) window.open(ev.jiraUrl,"_blank","noopener"); }}
+                            onClick={e=>{ e.stopPropagation(); if(ev.taskId) onOpenSchedule(ev.taskObj.project_id); else if(ev.jiraUrl) window.open(ev.jiraUrl,"_blank","noopener"); }}
                             style={{ borderRadius:6, padding:"3px 6px", background:ev.bg, border:`1px solid ${ev.border}`, cursor:(ev.taskId||ev.jiraUrl)?"pointer":"default", transition:"opacity 0.15s" }}
                             className={(ev.taskId||ev.jiraUrl)?"hv-dim":undefined}>
                             <div style={{ fontSize:12, fontWeight:500, color:ev.text, lineHeight:1.3, overflow:"hidden", textOverflow:"ellipsis", whiteSpace:"nowrap" }}>
-                              {ev.sub}{ev.taskId?" ✎":ev.jiraUrl?" ↗":""}
+                              {ev.sub}{ev.taskId?" ›":ev.jiraUrl?" ↗":""}
                             </div>
                             <div style={{ fontSize:12, color:ev.text, opacity:0.7, lineHeight:1.3, overflow:"hidden", textOverflow:"ellipsis", whiteSpace:"nowrap" }}>{ev.label}</div>
                           </div>
@@ -1832,20 +1698,13 @@ const CalendarPage = ({ projects, allTasks, onTaskAdded, onTaskDeleted, accessTo
                   <div key={ei} title={`${ev.label} — ${ev.sub}`}
                     style={{ borderRadius:6, padding:"4px 8px", background:ev.bg, border:`1px solid ${ev.border}`, flexShrink:0, display:"flex", alignItems:"flex-start", gap:4 }}>
                     <div style={{ flex:1, minWidth:0, cursor:(ev.taskId||ev.jiraUrl)?"pointer":"default" }}
-                      onClick={e=>{ e.stopPropagation(); if(ev.taskId){ openEditModal(ev.taskObj); setExpandedDay(null); setExpandedPos(null); } else if(ev.jiraUrl){ window.open(ev.jiraUrl,"_blank","noopener"); }}}
+                      onClick={e=>{ e.stopPropagation(); if(ev.taskId){ onOpenSchedule(ev.taskObj.project_id); setExpandedDay(null); setExpandedPos(null); } else if(ev.jiraUrl){ window.open(ev.jiraUrl,"_blank","noopener"); }}}
                       className={(ev.taskId||ev.jiraUrl)?"hv-dim":undefined}>
                       <div style={{ fontSize:12, fontWeight:500, color:ev.text, lineHeight:1.4, overflow:"hidden", textOverflow:"ellipsis", whiteSpace:"nowrap" }}>
-                        {ev.sub}{ev.taskId?" ✎":ev.jiraUrl?" ↗":""}
+                        {ev.sub}{ev.taskId?" ›":ev.jiraUrl?" ↗":""}
                       </div>
                       <div style={{ fontSize:12, color:ev.text, opacity:0.7, lineHeight:1.3, overflow:"hidden", textOverflow:"ellipsis", whiteSpace:"nowrap" }}>{ev.label}</div>
                     </div>
-                    {ev.taskId && (
-                      <button aria-label="刪除任務" onClick={e=>{ e.stopPropagation(); deleteTask(ev.taskId); }}
-                        style={{ background:"none", border:"none", cursor:"pointer", padding:"1px 3px",
-                          fontSize:12, color:ev.text, opacity:0.5, flexShrink:0, lineHeight:1 }}
-                        className="hv-del"
-                        title="刪除任務"><Ico name="trash" size={14} color="currentColor"/></button>
-                    )}
                   </div>
                 ))}
               </div>
@@ -1876,18 +1735,12 @@ const CalendarPage = ({ projects, allTasks, onTaskAdded, onTaskDeleted, accessTo
                   <span style={{ fontSize:13, fontWeight:500, color:"var(--text)", flexShrink:0, overflow:"hidden", textOverflow:"ellipsis", whiteSpace:"nowrap", maxWidth:"55%" }}>{ev.label}</span>
                   <span style={{ fontSize:12, color:"var(--text-subtle)", overflow:"hidden", textOverflow:"ellipsis", whiteSpace:"nowrap" }}>{ev.sub}</span>
                 </div>
-                {/* 任務操作按鈕 */}
+                {/* 任務：跳到該專案的時程分頁 */}
                 {ev.taskId && (
-                  <div style={{ display:"flex", gap:2, flexShrink:0 }}>
-                    <button aria-label="編輯任務" onClick={()=>openEditModal(ev.taskObj)}
-                      style={{ background:"none", border:"none", cursor:"pointer", padding:"4px 6px", color:"var(--text-subtle)", borderRadius:6, transition:"all 0.12s" }}
-                      className="hv-icon-accent"
-                      title="編輯任務"><Ico name="pencil" size={13} color="currentColor"/></button>
-                    <button aria-label="刪除任務" onClick={()=>deleteTask(ev.taskId)}
-                      style={{ background:"none", border:"none", cursor:"pointer", padding:"4px 6px", color:"var(--text-subtle)", borderRadius:6, transition:"all 0.12s" }}
-                      className="hv-icon-red"
-                      title="刪除任務"><Ico name="trash" size={13} color="currentColor"/></button>
-                  </div>
+                  <button aria-label="在專案時程中查看" onClick={()=>onOpenSchedule(ev.taskObj.project_id)}
+                    style={{ background:"none", border:"none", cursor:"pointer", padding:"4px 6px", color:"var(--text-subtle)", borderRadius:6, transition:"all 0.12s", flexShrink:0 }}
+                    className="hv-icon-accent"
+                    title="在專案時程中查看"><Ico name="chevronR" size={13} color="currentColor"/></button>
                 )}
                 {ev.jiraUrl && !ev.taskId && (
                   <button aria-label="在 Jira 開啟" onClick={()=>window.open(ev.jiraUrl,"_blank","noopener")}
@@ -3914,8 +3767,8 @@ const JiraTab = ({ epicUrl, projectInfo, projectId, onBack, onNext, accessToken 
 };
 
 // ─── ProjectDetail ────────────────────────────────────────────
-const ProjectDetail = ({ project, isNew, onUpdate, onBack, onDelete, allPics, session, profile, onOpenNotif, notifVersion }) => {
-  const [step, setStep] = useState(isNew ? 0 : 5);
+const ProjectDetail = ({ project, isNew, onUpdate, onBack, onDelete, allPics, session, profile, onOpenNotif, notifVersion, initialStep }) => {
+  const [step, setStep] = useState(isNew ? 0 : (initialStep ?? 5));
   const [info,          setInfoLocal]     = useState(project.info);
   const [basicChecked,  setBasicChecked]  = useState(project.basicChecked);
   const [basicNotes,    setBasicNotes]    = useState(project.basicNotes   || {});
@@ -5585,7 +5438,8 @@ export default function App() {
     } catch(err) { setError("刪除失敗："+(err.message??err)); }
   }, []);
 
-  const handleOpen = (id) => { setActiveId(id); setIsNew(false); setView("detail"); };
+  const [openStep, setOpenStep] = useState(null); // 從行事曆跳進專案時指定要開的分頁（4 = 時程）；null = 預設的總覽
+  const handleOpen = (id, step) => { setOpenStep(Number.isInteger(step) ? step : null); setActiveId(id); setIsNew(false); setView("detail"); };
   const activeProject = projects.find(p=>p.id===activeId);
   const allPics = useMemo(()=>[...new Set([...PIC_OPTIONS, ...projects.map(p=>p.info.pic).filter(Boolean)])].sort(),[projects]);
 
@@ -5842,26 +5696,9 @@ export default function App() {
 
       {/* Content */}
       {isDetailView
-        ? <ProjectDetail project={activeProject} isNew={isNew} onUpdate={handleUpdate} onBack={()=>setView("home")} onDelete={handleDelete} allPics={allPics} session={session} profile={profile} onOpenNotif={()=>setShowNotif(true)} notifVersion={notifVersion}/>
+        ? <ProjectDetail project={activeProject} isNew={isNew} onUpdate={handleUpdate} onBack={()=>setView("home")} onDelete={handleDelete} allPics={allPics} session={session} profile={profile} onOpenNotif={()=>setShowNotif(true)} notifVersion={notifVersion} initialStep={openStep}/>
         : page==="calendar"
-          ? <CalendarPage projects={projects} allTasks={allTasks} accessToken={session?.access_token} onTaskAdded={(task, isEdit) => {
-              setAllTasks(prev => isEdit
-                ? prev.map(t => t.id===task.id ? { ...t, ...task } : t)
-                : [...prev, task]
-              );
-              setProjects(prev => prev.map(p => {
-                if (p.id !== task.project_id) return p;
-                return {
-                  ...p,
-                  tasks: isEdit
-                    ? p.tasks.map(t => t.id===task.id ? { ...t, ...task } : t)
-                    : [...p.tasks, task],
-                };
-              }));
-            }} onTaskDeleted={(taskId) => {
-              setAllTasks(prev => prev.filter(t => t.id !== taskId));
-              setProjects(prev => prev.map(p => ({ ...p, tasks: p.tasks.filter(t => t.id !== taskId) })));
-            }}/>
+          ? <CalendarPage projects={projects} allTasks={allTasks} accessToken={session?.access_token} onOpenSchedule={(projectId) => handleOpen(projectId, 4)}/>
           : <HomePage meName={profile?.display_name || ""} projects={projects} onNew={handleNew} onOpen={handleOpen} onDelete={handleDelete} allPics={allPics} onOpenNotif={()=>setShowNotif(true)}/>
       }
     </div>

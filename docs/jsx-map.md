@@ -37,7 +37,7 @@
 | `VAPID_PUBLIC_KEY` `urlBase64ToUint8Array` `subToKeys` `getOrCreateSub` `updateSub` `deleteSub` | 634–673 | **Web Push 區**：訂閱管理（讀寫 `push_subscriptions`） |
 | `NOTIFY_OPTIONS` / `NotificationPanel` | 675–853 | 通知設定面板（訂閱專案、提前天數、取消訂閱） |
 | `InAppNotifModal` | 854–949 | 站內即時通知彈窗（緊急 / 客戶通知） |
-| `CalendarPage` | 950–1311 | 行事曆頁（任務新增/刪除，寫 `tasks` 表） |
+| `CalendarPage` | 950–1311 | 行事曆頁（2026-12-09 起唯讀：只顯示；點任務事件跳專案「時程」分頁，不再新增／編輯／刪除任務） |
 | `HomePage` | 1312–1622 | 首頁：專案列表、地區/PIC 篩選、統計 |
 | `GEMINI_API_KEY` / `renderMarkdown` / `AiPanel` | 1623–1908 | **Gemini AI 區**：AI 助理面板（fetch Gemini API） |
 | `CustomerAccessPanel` | 1909–2072 | 客戶後台帳號管理（呼叫 `customer-access-manage`） |

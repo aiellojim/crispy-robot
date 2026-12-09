@@ -144,13 +144,14 @@
   4. **Fallback chain（esm.sh 失敗自動切換備援 CDN）**：保留不用管版本更新的方便性，但要把現有的靜態 `import` 改寫成動態 `await import()` 包 try/catch，是四個表單共用的 bootstrap 寫法要一起改，複雜度墊高；且多一層 fallback 邏輯本身也可能出錯，「易查錯」反而變差。
 - **狀態：待 Jim 選定方案，尚未排入 sprint。** 若選方案 1，動工時記得四個表單（`AVA basic settings`／`AVA UI settings`／`SiteChat Settings`／`ACA basic settings`）都要各自處理一次，不是單一 repo 的改動。
 
-### 15. 專案時程（2026-12-07 起，Phase 0–2 已完成，2b／2d 待驗收）
+### 15. 專案時程（2026-12-07 起，Phase 0–2 已完成，2d 待驗收）
 - 規劃、決策、各 Phase 完成紀錄：`docs/schedule-roadmap.md`；架構：`docs/architecture.md`「專案時程」。
 - 已完成：Phase 0（資料庫、假日、日期模組）、1a 唯讀、1b 編輯、1c 拖曳、1d 客戶版匯出（A3 橫向 PDF／PNG）；2026-12-08 「時程」取代「任務紀錄」。
 - **Phase 2a 已完成並由 Jim 驗收（2026-12-09）**：編輯視窗設前置任務（含延遲）、時間軸箭頭、違反標紅。還原點 `before-schedule-phase2`。
-- **Phase 2b 已完成（2026-12-09，待 Jim 驗收）**：前置日期變動時，早於前置完成日的下游自動往後推（只推不拉、長度不變、不動已完成），編輯儲存／拖曳／頂端警告三個入口都先預覽再寫入，寫入是單一 RPC `schedule_apply_moves`。還原點 `before-schedule-phase2b`。
+- **Phase 2b 已完成並由 Jim 驗收（2026-12-09）**：前置日期變動時，早於前置完成日的下游自動往後推（只推不拉、長度不變、不動已完成），編輯儲存／拖曳／頂端警告三個入口都先預覽再寫入，寫入是單一 RPC `schedule_apply_moves`。還原點 `before-schedule-phase2b`。
 - **Phase 2c 已完成並由 Jim 驗收（2026-12-09）**：左側列小圖示選取任務 → 高亮下游、其餘淡化；逾期未完成的任務假設今天完成，列出被延後的下游與工作日數（虛線預計位置、`+N` 標籤、摘要列）；純檢視、不寫入。還原點 `before-schedule-phase2c`。
 - **Phase 2d 已完成（2026-12-09，待 Jim 驗收）**：客戶版匯出畫相依箭頭（只畫兩端客戶可見、同一頁、中性灰不標紅）；同日改為新增時程項目「客戶可見」預設為是。還原點 `before-schedule-phase2d`。
+- **行事曆改唯讀（2026-12-09，Jim 決定）**：移除行事曆的新增／編輯／刪除任務，點任務事件跳到該專案「時程」分頁；新增任務只在時程分頁。還原點 `before-calendar-readonly`。
 - **下一步**：拖線建立之後再加。Phase 3 範本內容由 Jim 提供；Phase 4 視需求。
 - **待 Jim 驗證／決定**：
   1. 假日資料（`work_calendars.verified_at` 全部為空）：台灣、新加坡、日本逐筆核對，尤其台灣 2027 補假。
