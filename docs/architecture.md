@@ -490,7 +490,7 @@ migration 檔裡，是透過 Supabase MCP／Dashboard 直接建的，本 repo �
 - 存取模式：**無登入**，飯店拿到連結 `AVA_FORM_BASE_URL + "?p=" + project.id`（`project.id` 本身就是權杖，
   UI 由 `hotel-project-dashboard.jsx` 的 `ProjectDetail` 產生／複製，`AVA_FORM_BASE_URL` 常數定義在檔案開頭）就能直接編輯，
   體驗要求跟線上 Excel 一樣（含多人即時同步，透過 Realtime `postgres_changes` 訂閱上面那 10 張表）。
-- 總覽頁 checklist 的「前往」按鈕（沒有對應表單分頁的項目，如 FAQ GPT／Showcase／廣告／QR code／GuestWeb 編輯器）
+- 總覽頁 checklist 的「前往」按鈕（沒有對應表單分頁的項目，如 Surroundings（周邊景點）／FAQ（語音問詢）／Showcase／廣告／QR code／GuestWeb 編輯器；前兩項 2026-12-09 前叫「FAQ GPT」，key 仍是 `faq_gpt`／`faq_voice`）
   會讀 `project_progress.sheet_links`（PM 在內部儀表填的外部連結）跟 `projects.kms_link`／`hotel_id` 動態組網址；
   PM 沒填就反灰。邏輯在 `checklistExternalUrl()`（2026-07-21 新增）。
 - `sheet_links` 三個欄位在 PM 端（`dbToUi`／`newProject`，2026-07-22 新增）有智慧預設值，用 `??` 只在
