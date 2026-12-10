@@ -5698,7 +5698,7 @@ export default function App() {
 
       {/* Content */}
       {isDetailView
-        ? <ProjectDetail project={activeProject} isNew={isNew} onUpdate={handleUpdate} onBack={()=>setView("home")} onDelete={handleDelete} allPics={allPics} session={session} profile={profile} onOpenNotif={()=>setShowNotif(true)} notifVersion={notifVersion} initialStep={openStep}/>
+        ? <ProjectDetail key={activeProject.id} project={activeProject} isNew={isNew} onUpdate={handleUpdate} onBack={()=>setView("home")} onDelete={handleDelete} allPics={allPics} session={session} profile={profile} onOpenNotif={()=>setShowNotif(true)} notifVersion={notifVersion} initialStep={openStep}/>
         : page==="calendar"
           ? <CalendarPage projects={projects} allTasks={allTasks} accessToken={session?.access_token} onOpenSchedule={(projectId) => handleOpen(projectId, 4)}/>
           : <HomePage meName={profile?.display_name || ""} projects={projects} onNew={handleNew} onOpen={handleOpen} onDelete={handleDelete} allPics={allPics} onOpenNotif={()=>setShowNotif(true)}/>
