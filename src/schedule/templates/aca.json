@@ -1,7 +1,7 @@
 {
   "id": "aca",
   "name": "ACA 標準時程",
-  "version": 1,
+  "version": 2,
   "kickoffId": "CORE01",
   "goLiveId": "CORE04",
   "stages": [
@@ -18,7 +18,15 @@
       "customerVisible": true
     },
     {
+      "name": "客製開發",
+      "customerVisible": true
+    },
+    {
       "name": "串接",
+      "customerVisible": true
+    },
+    {
+      "name": "壓測與 Review",
       "customerVisible": true
     },
     {
@@ -81,6 +89,19 @@
       "note": "資料收集兩項同一天開始"
     },
     {
+      "id": "ST01",
+      "module": "壓測",
+      "stage": "資料收集",
+      "name": "Test Plan 測試題組（約 150 題，含問題及答案）",
+      "kind": "task",
+      "days": 1,
+      "preds": [],
+      "owner": "客戶",
+      "customerVisible": true,
+      "condition": null,
+      "note": "沒有前置＝從 Kick-off 當天開始（原因見「v3 新增模組」第 4 點）；歸在資料收集階段（客戶準備題組），壓測階段才會從跑壓測那天開始"
+    },
+    {
       "id": "ACA03",
       "module": "ACA",
       "stage": "設定與開發",
@@ -96,25 +117,7 @@
       "owner": "Aiello",
       "customerVisible": false,
       "condition": null,
-      "note": "階段內五項同一天開始"
-    },
-    {
-      "id": "ACA04",
-      "module": "ACA",
-      "stage": "設定與開發",
-      "name": "KMS 使用者權限設定",
-      "kind": "task",
-      "days": 5,
-      "preds": [
-        {
-          "ref": "資料收集",
-          "lag": 0
-        }
-      ],
-      "owner": "Aiello",
-      "customerVisible": false,
-      "condition": null,
-      "note": "階段內五項同一天開始"
+      "note": "ACA 的四項（ACA03、ACA05、ACA07、ACA14）同一天開始"
     },
     {
       "id": "ACA05",
@@ -132,7 +135,7 @@
       "owner": "Aiello",
       "customerVisible": false,
       "condition": null,
-      "note": "階段內五項同一天開始"
+      "note": "ACA 的四項（ACA03、ACA05、ACA07、ACA14）同一天開始"
     },
     {
       "id": "ACA06",
@@ -168,7 +171,236 @@
       "owner": "Aiello",
       "customerVisible": false,
       "condition": null,
-      "note": "階段內五項同一天開始"
+      "note": "ACA 的四項（ACA03、ACA05、ACA07、ACA14）同一天開始"
+    },
+    {
+      "id": "ACA14",
+      "module": "ACA",
+      "stage": "設定與開發",
+      "name": "通話記錄寄送 Email 設定與測試（Email 或雲端 Excel 表單派送）",
+      "kind": "task",
+      "days": 5,
+      "preds": [
+        {
+          "ref": "資料收集",
+          "lag": 0
+        }
+      ],
+      "owner": "Aiello",
+      "customerVisible": false,
+      "condition": null,
+      "note": "ACA 的四項（ACA03、ACA05、ACA07、ACA14）同一天開始；來自同事範本的「Email 或雲端 Excel 表單派送設定與測試」；第一輪 UAT 要等它完成"
+    },
+    {
+      "id": "KMS01",
+      "module": "KMS",
+      "stage": "設定與開發",
+      "name": "KMS 功能設定配置",
+      "kind": "task",
+      "days": 1,
+      "preds": [],
+      "owner": "Aiello",
+      "customerVisible": false,
+      "condition": null,
+      "note": "沒有前置＝從 Kick-off 當天開始（原因見「v3 新增模組」第 4 點）"
+    },
+    {
+      "id": "KMS02",
+      "module": "KMS",
+      "stage": "設定與開發",
+      "name": "KMS 客戶編輯及發佈帳號提供",
+      "kind": "task",
+      "days": 1,
+      "preds": [],
+      "owner": "客戶",
+      "customerVisible": true,
+      "condition": null,
+      "note": "沒有前置＝從 Kick-off 當天開始（原因見「v3 新增模組」第 4 點）"
+    },
+    {
+      "id": "KMS03",
+      "module": "KMS",
+      "stage": "設定與開發",
+      "name": "KMS 登錄帳號開通",
+      "kind": "task",
+      "days": 1,
+      "preds": [
+        {
+          "ref": "KMS01",
+          "lag": 0
+        },
+        {
+          "ref": "KMS02",
+          "lag": 0
+        }
+      ],
+      "owner": "Aiello",
+      "customerVisible": false,
+      "condition": null,
+      "note": "原範本只接帳號提供；加上功能設定配置，避免它沒有後續"
+    },
+    {
+      "id": "KMS04",
+      "module": "KMS",
+      "stage": "設定與開發",
+      "name": "KMS 資料維護：客戶初版資料調整完成（編輯／修改／沙盒測試／發布）",
+      "kind": "task",
+      "days": 3,
+      "preds": [
+        {
+          "ref": "KMS03",
+          "lag": 0
+        }
+      ],
+      "owner": "客戶",
+      "customerVisible": true,
+      "condition": null,
+      "note": "壓測與第一輪 UAT 要等它完成"
+    },
+    {
+      "id": "XV01",
+      "module": "XViewer",
+      "stage": "設定與開發",
+      "name": "X-Viewer 功能設定配置",
+      "kind": "task",
+      "days": 1,
+      "preds": [],
+      "owner": "Aiello",
+      "customerVisible": false,
+      "condition": null,
+      "note": "沒有前置＝從 Kick-off 當天開始（原因見「v3 新增模組」第 4 點）"
+    },
+    {
+      "id": "XV02",
+      "module": "XViewer",
+      "stage": "設定與開發",
+      "name": "X-Viewer 需求登錄帳號提供（2 組）",
+      "kind": "task",
+      "days": 5,
+      "preds": [],
+      "owner": "客戶",
+      "customerVisible": true,
+      "condition": null,
+      "note": "沒有前置＝從 Kick-off 當天開始（原因見「v3 新增模組」第 4 點）"
+    },
+    {
+      "id": "XV03",
+      "module": "XViewer",
+      "stage": "設定與開發",
+      "name": "X-Viewer 登錄帳號開通",
+      "kind": "task",
+      "days": 1,
+      "preds": [
+        {
+          "ref": "XV01",
+          "lag": 0
+        },
+        {
+          "ref": "XV02",
+          "lag": 0
+        }
+      ],
+      "owner": "Aiello",
+      "customerVisible": false,
+      "condition": null,
+      "note": "原範本只接帳號提供；加上功能設定配置，避免它沒有後續"
+    },
+    {
+      "id": "XV04",
+      "module": "XViewer",
+      "stage": "設定與開發",
+      "name": "開單與留言情境、蒐集欄位與格式提供",
+      "kind": "task",
+      "days": 5,
+      "preds": [],
+      "owner": "客戶",
+      "customerVisible": true,
+      "condition": null,
+      "note": "沒有前置＝從 Kick-off 當天開始（原因見「v3 新增模組」第 4 點）；原範本沒有後續，這裡接到第一輪 UAT"
+    },
+    {
+      "id": "CD01",
+      "module": "客製開發",
+      "stage": "客製開發",
+      "name": "客製需求與介面規格確認",
+      "kind": "task",
+      "days": 1,
+      "preds": [],
+      "owner": "Aiello / 客戶",
+      "customerVisible": true,
+      "condition": null,
+      "note": "沒有前置＝從 Kick-off 當天開始（原因見「v3 新增模組」第 4 點）；合併原範本的規格討論與介面規格確認"
+    },
+    {
+      "id": "CD02",
+      "module": "客製開發",
+      "stage": "客製開發",
+      "name": "客戶提供串接規格資訊",
+      "kind": "task",
+      "days": 5,
+      "preds": [],
+      "owner": "客戶",
+      "customerVisible": true,
+      "condition": null,
+      "note": "沒有前置＝從 Kick-off 當天開始（原因見「v3 新增模組」第 4 點）"
+    },
+    {
+      "id": "CD03",
+      "module": "客製開發",
+      "stage": "客製開發",
+      "name": "客製功能開發與整合（流程設計、串接開發）",
+      "kind": "task",
+      "days": 8,
+      "preds": [
+        {
+          "ref": "CD01",
+          "lag": 0
+        },
+        {
+          "ref": "CD02",
+          "lag": 0
+        }
+      ],
+      "owner": "Aiello",
+      "customerVisible": true,
+      "condition": null,
+      "note": "工作日數沿用原範本，套用後依實際範圍調整"
+    },
+    {
+      "id": "CD04",
+      "module": "客製開發",
+      "stage": "客製開發",
+      "name": "內部整合測試",
+      "kind": "task",
+      "days": 3,
+      "preds": [
+        {
+          "ref": "CD03",
+          "lag": 0
+        }
+      ],
+      "owner": "Aiello",
+      "customerVisible": false,
+      "condition": null,
+      "note": ""
+    },
+    {
+      "id": "CD05",
+      "module": "客製開發",
+      "stage": "客製開發",
+      "name": "問題修正與回測",
+      "kind": "task",
+      "days": 4,
+      "preds": [
+        {
+          "ref": "CD04",
+          "lag": 0
+        }
+      ],
+      "owner": "Aiello",
+      "customerVisible": false,
+      "condition": null,
+      "note": "第二輪 UAT 要等它完成"
     },
     {
       "id": "PBX01",
@@ -180,10 +412,6 @@
       "preds": [
         {
           "ref": "ACA03",
-          "lag": 0
-        },
-        {
-          "ref": "ACA04",
           "lag": 0
         },
         {
@@ -213,10 +441,6 @@
           "lag": 0
         },
         {
-          "ref": "ACA04",
-          "lag": 0
-        },
-        {
           "ref": "ACA05",
           "lag": 0
         },
@@ -231,6 +455,224 @@
       "note": "與第一輪 UAT 同一天開始；與 PBX01 同一天開始"
     },
     {
+      "id": "ST02",
+      "module": "壓測",
+      "stage": "壓測與 Review",
+      "name": "跑壓測及產出壓測結果（第一輪）",
+      "kind": "task",
+      "days": 2,
+      "preds": [
+        {
+          "ref": "ST01",
+          "lag": 0
+        },
+        {
+          "ref": "ACA03",
+          "lag": 0
+        },
+        {
+          "ref": "ACA05",
+          "lag": 0
+        },
+        {
+          "ref": "ACA07",
+          "lag": 0
+        },
+        {
+          "ref": "KMS04",
+          "lag": 0
+        }
+      ],
+      "owner": "Aiello",
+      "customerVisible": true,
+      "condition": null,
+      "note": "需要 ACA 設定完成；有加選 KMS 時也要等 KMS 資料維護完成"
+    },
+    {
+      "id": "ST03",
+      "module": "壓測",
+      "stage": "壓測與 Review",
+      "name": "壓測 Review 工具操作說明會議",
+      "kind": "task",
+      "days": 1,
+      "preds": [
+        {
+          "ref": "ST02",
+          "lag": 0
+        }
+      ],
+      "owner": "Aiello / 客戶",
+      "customerVisible": true,
+      "condition": null,
+      "note": ""
+    },
+    {
+      "id": "ST04",
+      "module": "壓測",
+      "stage": "壓測與 Review",
+      "name": "客戶檢查壓測結果並回饋需調整內容（第一輪）",
+      "kind": "task",
+      "days": 2,
+      "preds": [
+        {
+          "ref": "ST03",
+          "lag": -1
+        }
+      ],
+      "owner": "客戶",
+      "customerVisible": true,
+      "condition": null,
+      "note": "與說明會議同一天開始（延遲 -1）"
+    },
+    {
+      "id": "ST05",
+      "module": "壓測",
+      "stage": "壓測與 Review",
+      "name": "客戶反饋結果確認與討論內容準備（第一輪）",
+      "kind": "task",
+      "days": 1,
+      "preds": [
+        {
+          "ref": "ST03",
+          "lag": 0
+        }
+      ],
+      "owner": "Aiello",
+      "customerVisible": false,
+      "condition": null,
+      "note": ""
+    },
+    {
+      "id": "ST06",
+      "module": "壓測",
+      "stage": "壓測與 Review",
+      "name": "壓測反饋內容討論會議（第一輪）",
+      "kind": "task",
+      "days": 1,
+      "preds": [
+        {
+          "ref": "ST04",
+          "lag": 0
+        },
+        {
+          "ref": "ST05",
+          "lag": 0
+        }
+      ],
+      "owner": "Aiello / 客戶",
+      "customerVisible": true,
+      "condition": null,
+      "note": "原範本只接客戶檢查；加上討論內容準備"
+    },
+    {
+      "id": "ST07",
+      "module": "壓測",
+      "stage": "壓測與 Review",
+      "name": "依回饋內容修正（第一輪）",
+      "kind": "task",
+      "days": 2,
+      "preds": [
+        {
+          "ref": "ST06",
+          "lag": 0
+        }
+      ],
+      "owner": "Aiello",
+      "customerVisible": true,
+      "condition": null,
+      "note": ""
+    },
+    {
+      "id": "ST08",
+      "module": "壓測",
+      "stage": "壓測與 Review",
+      "name": "修正後重新壓測及產出壓測結果（第二輪）",
+      "kind": "task",
+      "days": 1,
+      "preds": [
+        {
+          "ref": "ST07",
+          "lag": 0
+        }
+      ],
+      "owner": "Aiello",
+      "customerVisible": true,
+      "condition": null,
+      "note": ""
+    },
+    {
+      "id": "ST09",
+      "module": "壓測",
+      "stage": "壓測與 Review",
+      "name": "客戶檢查壓測結果並回饋需調整內容（第二輪）",
+      "kind": "task",
+      "days": 2,
+      "preds": [
+        {
+          "ref": "ST08",
+          "lag": 0
+        }
+      ],
+      "owner": "客戶",
+      "customerVisible": true,
+      "condition": null,
+      "note": ""
+    },
+    {
+      "id": "ST10",
+      "module": "壓測",
+      "stage": "壓測與 Review",
+      "name": "客戶反饋結果確認與討論內容準備（第二輪）",
+      "kind": "task",
+      "days": 1,
+      "preds": [
+        {
+          "ref": "ST09",
+          "lag": 0
+        }
+      ],
+      "owner": "Aiello",
+      "customerVisible": false,
+      "condition": null,
+      "note": ""
+    },
+    {
+      "id": "ST11",
+      "module": "壓測",
+      "stage": "壓測與 Review",
+      "name": "壓測反饋內容討論會議（第二輪）",
+      "kind": "task",
+      "days": 1,
+      "preds": [
+        {
+          "ref": "ST10",
+          "lag": 0
+        }
+      ],
+      "owner": "Aiello / 客戶",
+      "customerVisible": true,
+      "condition": null,
+      "note": ""
+    },
+    {
+      "id": "ST12",
+      "module": "壓測",
+      "stage": "壓測與 Review",
+      "name": "依回饋內容修正（第二輪）",
+      "kind": "task",
+      "days": 2,
+      "preds": [
+        {
+          "ref": "ST11",
+          "lag": 0
+        }
+      ],
+      "owner": "Aiello",
+      "customerVisible": true,
+      "condition": null,
+      "note": "第一輪 UAT 要等它完成"
+    },
+    {
       "id": "ACA08",
       "module": "ACA",
       "stage": "測試與 UAT",
@@ -243,22 +685,38 @@
           "lag": 0
         },
         {
-          "ref": "ACA04",
-          "lag": 0
-        },
-        {
           "ref": "ACA05",
           "lag": 0
         },
         {
           "ref": "ACA07",
           "lag": 0
+        },
+        {
+          "ref": "ACA14",
+          "lag": 0
+        },
+        {
+          "ref": "ST12",
+          "lag": 0
+        },
+        {
+          "ref": "KMS04",
+          "lag": 0
+        },
+        {
+          "ref": "XV03",
+          "lag": 0
+        },
+        {
+          "ref": "XV04",
+          "lag": 0
         }
       ],
       "owner": "客戶",
       "customerVisible": true,
       "condition": null,
-      "note": "前置不含 ACA06（正式分機要等 PBX）"
+      "note": "前置不含 ACA06（正式分機要等 PBX）；有加選壓測、KMS、XViewer 時，也要等它們完成"
     },
     {
       "id": "ACA09",
@@ -311,12 +769,16 @@
         {
           "ref": "ACA06",
           "lag": 0
+        },
+        {
+          "ref": "CD05",
+          "lag": 0
         }
       ],
       "owner": "客戶",
       "customerVisible": true,
       "condition": null,
-      "note": "實體線要 PBX 與正式分機都完成"
+      "note": "實體線要 PBX 與正式分機都完成；有加選客製開發時，也要等客製開發完成"
     },
     {
       "id": "ACA12",
@@ -355,6 +817,24 @@
       "note": ""
     },
     {
+      "id": "CORE05",
+      "module": "核心",
+      "stage": "上線",
+      "name": "Training（教育訓練）",
+      "kind": "task",
+      "days": 1,
+      "preds": [
+        {
+          "ref": "ACA13",
+          "lag": 0
+        }
+      ],
+      "owner": "Aiello / 客戶",
+      "customerVisible": true,
+      "condition": null,
+      "note": "與驗收測試同一天開始（驗收測試的前置延遲 -1），照同事範本"
+    },
+    {
       "id": "CORE02",
       "module": "核心",
       "stage": "上線",
@@ -363,14 +843,14 @@
       "days": 3,
       "preds": [
         {
-          "ref": "ACA13",
-          "lag": 0
+          "ref": "CORE05",
+          "lag": -1
         }
       ],
       "owner": "客戶",
       "customerVisible": true,
       "condition": null,
-      "note": ""
+      "note": "與 Training 同一天結束時開始（延遲 -1），照同事範本；要改成 Training 做完才驗收，把延遲拿掉"
     },
     {
       "id": "CORE03",

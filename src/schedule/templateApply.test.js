@@ -25,8 +25,8 @@ test('selectionFromInfo：缺值時給空陣列，且是複本', () => {
   assert.deepEqual(info.products, ['ACA']);
 });
 
-test('selectableModules／applicableTemplates：ACA 範本列出 ACA 與 PBX；沒選 ACA 就不適用', () => {
-  assert.deepEqual(selectableModules([ACA]), { products: ['ACA'], integrations: ['PBX'] });
+test('selectableModules／applicableTemplates：ACA 範本列出 ACA、KMS、XVIEWER、客製開發、壓測與 PBX；沒選任何一個就不適用', () => {
+  assert.deepEqual(selectableModules([ACA]), { products: ['ACA', '壓測', 'KMS', 'XVIEWER', '客製開發'], integrations: ['PBX'] });
   assert.equal(applicableTemplates([ACA], { products: ['ACA'] }).length, 1);
   assert.equal(applicableTemplates([ACA], { products: ['aca'] }).length, 1);
   assert.equal(applicableTemplates([ACA], { products: ['AVA'], integrations: ['PBX'] }).length, 0);
@@ -38,8 +38,8 @@ test('buildApplyPayload（空專案）：階段在前、sort_order 10 起、相�
   const out = buildApplyPayload({ plan: p, projectId: PID, ids, existing: [] });
   assert.equal(out.mode, 'empty');
   assert.equal(out.stageCount, 6);
-  assert.equal(out.itemCount, 19);
-  assert.equal(out.rows.length, 25);
+  assert.equal(out.itemCount, 20);
+  assert.equal(out.rows.length, 26);
   assert.equal(out.deps.length, p.deps.length);
   // 階段（沒有 parent_id）全部排在前面，parent 一定先於子項目
   const seen = new Set();
@@ -94,7 +94,7 @@ test('buildApplyPayload（附加）：階段接在既有最上層項目之後，
 test('buildApplyPayload：只選 ACA（沒有 PBX）→ 少一個階段與兩個項目，相依仍然完整', () => {
   const p = plan({ products: ['ACA'], integrations: [] }), ids = mkIds(p);
   const out = buildApplyPayload({ plan: p, projectId: PID, ids, existing: [] });
-  assert.equal(out.itemCount, 17);
+  assert.equal(out.itemCount, 18);
   assert.equal(out.stageCount, 5);
   assert.ok(!out.rows.some((r) => r.kind === 'phase' && r.name === '串接'));
   const idset = new Set(out.rows.map((r) => r.id));
@@ -127,7 +127,7 @@ test('applyTemplate：呼叫 RPC 並回傳資料列；錯誤時 throw、不回�
   const res = await applyTemplate(ok, PID, payload);
   assert.equal(seen.name, 'schedule_apply_template');
   assert.equal(seen.args.p_project_id, PID);
-  assert.equal(seen.args.p_rows.length, 25);
+  assert.equal(seen.args.p_rows.length, 26);
   assert.deepEqual(res.tasks, [{ id: 'x' }]);
   const bad = { rpc: async () => ({ data: null, error: { message: 'duplicate key' } }) };
   await assert.rejects(() => applyTemplate(bad, PID, payload), /duplicate key/);

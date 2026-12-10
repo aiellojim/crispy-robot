@@ -28,7 +28,63 @@ const task = (id, stage, days, preds, module = '核心', over = {}) => ({
 test('ACA 範本檔：通過驗證，沒有錯誤也沒有警告', () => {
   const { errors, warnings } = validateTemplate(ACA);
   assert.deepEqual(errors, []); assert.deepEqual(warnings, []);
-  assert.equal(ACA.items.length, 19);
+  assert.equal(ACA.items.length, 45);
+  assert.ok(!ACA.items.some((i) => i.id === 'ACA04'), 'KMS 使用者權限設定已移到 KMS 模組，ACA04 不再使用');
+});
+
+// 第三版加入的可加選模組（KMS、XViewer、客製開發、壓測）。沒加選時，ACA 的日期要和第二版一樣。
+test('ACA 範本：沒加選新模組時的項目與相依（ACA04 移除、新增 ACA14 與 Training，沒有多出的相依）', () => {
+  const only = expandTemplates(ACA, { products: ['ACA'], integrations: [] });
+  assert.equal(only.items.length, 18);
+  const byId = new Map(only.items.map((i) => [i.id, i]));
+  assert.deepEqual(byId.get('ACA08').preds.map((p) => p.pred).sort(), ['ACA03', 'ACA05', 'ACA07', 'ACA14']);
+  assert.deepEqual(byId.get('ACA11').preds.map((p) => p.pred).sort(), ['ACA06', 'ACA10']);
+  assert.deepEqual(byId.get('ACA03').preds.map((p) => p.pred).sort(), ['ACA01', 'ACA02']);
+  assert.deepEqual(byId.get('ACA14').preds.map((p) => p.pred).sort(), ['ACA01', 'ACA02']);
+  assert.deepEqual(byId.get('CORE05').preds, [{ pred: 'ACA13', lag: 0 }]);
+  assert.deepEqual(byId.get('CORE02').preds, [{ pred: 'CORE05', lag: -1 }]);
+  for (const it of only.items) if (it.id !== 'CORE02') assert.ok(it.preds.every((p) => p.lag === 0), `${it.id} 不該有延遲`);
+  assert.equal(only.items.reduce((n, i) => n + i.preds.length, 0), 27);
+  const pbx = expandTemplates(ACA, SEL);
+  assert.equal(pbx.items.length, 20);
+  assert.equal(pbx.items.reduce((n, i) => n + i.preds.length, 0), 32);
+});
+
+test('ACA 範本：各模組加選後的項目數，ACA08／ACA11 的前置，與階段順序', () => {
+  const count = (products, integrations = []) => expandTemplates(ACA, { products, integrations }).items.length;
+  assert.equal(count(['ACA']), 18);
+  assert.equal(count(['ACA', 'KMS']), 22);
+  assert.equal(count(['ACA', 'XViewer']), 22);
+  assert.equal(count(['ACA', '客製開發']), 23);
+  assert.equal(count(['ACA', '壓測']), 30);
+  const all = expandTemplates(ACA, { products: ['ACA', 'KMS', 'XViewer', '客製開發', '壓測'], integrations: ['PBX'] });
+  assert.equal(all.items.length, 45);
+  assert.deepEqual(all.stages.map((s) => s.name), ['啟動', '資料收集', '設定與開發', '客製開發', '串接', '壓測與 Review', '測試與 UAT', '上線']);
+  const byId = new Map(all.items.map((i) => [i.id, i]));
+  assert.deepEqual(byId.get('ACA08').preds.map((p) => p.pred).sort(), ['ACA03', 'ACA05', 'ACA07', 'ACA14', 'KMS04', 'ST12', 'XV03', 'XV04']);
+  assert.deepEqual(byId.get('ACA11').preds.map((p) => p.pred).sort(), ['ACA06', 'ACA10', 'CD05']);
+  assert.deepEqual(byId.get('ST04').preds, [{ pred: 'ST03', lag: -1 }]);
+  assert.deepEqual(byId.get('ST06').preds.map((p) => p.pred).sort(), ['ST04', 'ST05']);
+  // 加選壓測時，「資料收集」前置會多包含 ST01，不影響日期
+  assert.deepEqual(byId.get('ACA03').preds.map((p) => p.pred).sort(), ['ACA01', 'ACA02', 'ST01']);
+});
+
+test('正推：ACA＋PBX＋全部加選模組，kick-off 2026-12-14，日期與手算一致（共 48 個工作日）', () => {
+  const ex = expandTemplates(ACA, { products: ['ACA', 'KMS', 'XViewer', '客製開發', '壓測'], integrations: ['PBX'] });
+  const r = scheduleForward({ items: ex.items, kickoffId: ex.kickoffId, goLiveId: ex.goLiveId, kickoff: '2026-12-14', cal: CAL });
+  const want = {
+    KMS04: ['2026-12-16', '2026-12-18'], XV03: ['2026-12-21', '2026-12-21'],
+    CD03: ['2026-12-21', '2026-12-31'], CD05: ['2027-01-07', '2027-01-12'],
+    ST02: ['2026-12-30', '2026-12-31'], ST03: ['2027-01-04', '2027-01-04'], ST04: ['2027-01-04', '2027-01-05'],
+    ST06: ['2027-01-06', '2027-01-06'], ST08: ['2027-01-11', '2027-01-11'], ST12: ['2027-01-18', '2027-01-19'],
+    ACA14: ['2026-12-22', '2026-12-29'], ACA08: ['2027-01-20', '2027-01-22'], ACA11: ['2027-02-02', '2027-02-04'],
+    CORE05: ['2027-02-15', '2027-02-15'], CORE02: ['2027-02-15', '2027-02-17'], CORE04: ['2027-02-19', '2027-02-19'],
+  };
+  for (const [id, [start, end]] of Object.entries(want)) assert.deepEqual([r.byId.get(id).start, r.byId.get(id).end], [start, end], id);
+  assert.equal(r.totalWd, 48);
+  // 客製開發在第二輪 UAT 之前就做完，有浮動；壓測在關鍵路徑上
+  assert.ok(!r.critical.has('CD05') && r.slack.get('CD05') > 0);
+  assert.ok(['ST02', 'ST12', 'ACA08'].every((id) => r.critical.has(id)));
 });
 
 test('validateTemplate：編號重複、不存在的前置、前置指向自己的階段、任務沒天數、里程碑填了天數、循環、kickoff 不是里程碑', () => {
@@ -63,29 +119,30 @@ test('moduleSelected：核心一律；產品比對代碼（不分大小寫）；
 
 test('expandTemplates：ACA＋PBX 全部納入，階段順序依第一次出現，階段名稱前置展開成項目', () => {
   const ex = expandTemplates(ACA, SEL);
-  assert.equal(ex.items.length, 19);
+  assert.equal(ex.items.length, 20);
   assert.deepEqual(ex.stages.map((s) => s.name), ['啟動', '資料收集', '設定與開發', '串接', '測試與 UAT', '上線']);
   const byId = new Map(ex.items.map((i) => [i.id, i]));
   assert.deepEqual(byId.get('ACA03').preds.map((p) => p.pred).sort(), ['ACA01', 'ACA02']);
   assert.deepEqual(byId.get('ACA06').preds.map((p) => p.pred).sort(), ['PBX01', 'PBX02']);
-  assert.deepEqual(byId.get('ACA08').preds.map((p) => p.pred).sort(), ['ACA03', 'ACA04', 'ACA05', 'ACA07']); // 不含 ACA06
+  assert.deepEqual(byId.get('ACA08').preds.map((p) => p.pred).sort(), ['ACA03', 'ACA05', 'ACA07', 'ACA14']); // 不含 ACA06
   assert.deepEqual(byId.get('ACA11').preds.map((p) => p.pred).sort(), ['ACA06', 'ACA10']);
   assert.deepEqual(ex.warnings, []);
 });
 
 test('expandTemplates：沒選 PBX 串接時，接在串接之後的項目改接串接的前置（接力），不會掉到專案起點', () => {
   const ex = expandTemplates(ACA, { products: ['ACA'], integrations: [] });
-  assert.equal(ex.items.length, 17);
+  assert.equal(ex.items.length, 18);
   assert.ok(!ex.items.some((i) => i.id.startsWith('PBX')));
   const aca06 = ex.items.find((i) => i.id === 'ACA06');
-  assert.deepEqual(aca06.preds.map((p) => p.pred).sort(), ['ACA03', 'ACA04', 'ACA05', 'ACA07']);
+  assert.deepEqual(aca06.preds.map((p) => p.pred).sort(), ['ACA03', 'ACA05', 'ACA07']);
   assert.deepEqual(ex.warnings, []);
 });
 
 test('expandTemplates：只選別的產品時，ACA 模組整個略過，後續接力到核心', () => {
   const ex = expandTemplates(ACA, { products: ['AVA'], integrations: [] });
-  assert.deepEqual(ex.items.map((i) => i.id), ['CORE01', 'CORE02', 'CORE03', 'CORE04']);
-  assert.deepEqual(ex.items.find((i) => i.id === 'CORE02').preds, [{ pred: 'CORE01', lag: 0 }]);
+  assert.deepEqual(ex.items.map((i) => i.id), ['CORE01', 'CORE05', 'CORE02', 'CORE03', 'CORE04']);
+  assert.deepEqual(ex.items.find((i) => i.id === 'CORE05').preds, [{ pred: 'CORE01', lag: 0 }]);
+  assert.deepEqual(ex.items.find((i) => i.id === 'CORE02').preds, [{ pred: 'CORE05', lag: -1 }]);
 });
 
 test('接力時延遲相加；同一個前置出現多次取最大延遲', () => {
@@ -117,11 +174,11 @@ test('正推：ACA＋PBX，kick-off 2026-12-14，跨週末與 12/25、1/1 假日
   const r = scheduleForward({ items: ex.items, kickoffId: ex.kickoffId, goLiveId: ex.goLiveId, kickoff: '2026-12-14', cal: CAL });
   const want = {
     CORE01: ['2026-12-14', '2026-12-14'], ACA01: ['2026-12-15', '2026-12-21'], ACA02: ['2026-12-15', '2026-12-21'],
-    ACA03: ['2026-12-22', '2026-12-29'], ACA04: ['2026-12-22', '2026-12-29'], ACA05: ['2026-12-22', '2026-12-29'], ACA07: ['2026-12-22', '2026-12-29'],
+    ACA03: ['2026-12-22', '2026-12-29'], ACA14: ['2026-12-22', '2026-12-29'], ACA05: ['2026-12-22', '2026-12-29'], ACA07: ['2026-12-22', '2026-12-29'],
     PBX01: ['2026-12-30', '2027-01-06'], PBX02: ['2026-12-30', '2027-01-06'], ACA08: ['2026-12-30', '2027-01-04'],
     ACA06: ['2027-01-07', '2027-01-13'], ACA09: ['2027-01-05', '2027-01-11'], ACA10: ['2027-01-12', '2027-01-12'],
     ACA11: ['2027-01-14', '2027-01-18'], ACA12: ['2027-01-19', '2027-01-25'], ACA13: ['2027-01-26', '2027-01-26'],
-    CORE02: ['2027-01-27', '2027-01-29'], CORE03: ['2027-02-01', '2027-02-01'], CORE04: ['2027-02-02', '2027-02-02'],
+    CORE05: ['2027-01-27', '2027-01-27'], CORE02: ['2027-01-27', '2027-01-29'], CORE03: ['2027-02-01', '2027-02-01'], CORE04: ['2027-02-02', '2027-02-02'],
   };
   for (const [id, [s, e]] of Object.entries(want)) assert.deepEqual([r.byId.get(id).start, r.byId.get(id).end], [s, e], id);
   assert.equal(r.finish, '2027-02-02'); assert.equal(r.totalWd, 35); assert.equal(r.kickoff, '2026-12-14');
@@ -209,7 +266,7 @@ test('toTaskRows：階段列在前（可見性預設可見、不帶日期）、�
   const aca06 = byKey.get('ACA06');
   assert.equal(aca06.parentKey, 'stage:設定與開發'); assert.equal(aca06.isInternal, true);
   assert.equal(byKey.get('ACA08').isInternal, false);
-  assert.deepEqual(['ACA03', 'ACA04', 'ACA05', 'ACA06', 'ACA07'].map((k) => byKey.get(k).sortOrder), [1, 2, 3, 4, 5]);
+  assert.deepEqual(['ACA03', 'ACA05', 'ACA06', 'ACA07', 'ACA14'].map((k) => byKey.get(k).sortOrder), [1, 2, 3, 4, 5]);
   assert.equal(byKey.get('CORE01').duration, ''); assert.equal(byKey.get('ACA01').duration, 5);
   assert.equal(byKey.get('ACA01').pic, '客戶');
   assert.ok(deps.every((d) => byKey.has(d.pred) && byKey.has(d.succ) && byKey.get(d.pred).kind !== 'phase' && byKey.get(d.succ).kind !== 'phase'));
@@ -227,7 +284,7 @@ test('toTaskRows：階段列在前（可見性預設可見、不帶日期）、�
 test('planTemplate：正推、倒推、模式錯誤、缺日期、日曆涵蓋年份警告', () => {
   const fwd = planTemplate({ templates: ACA, selection: SEL, mode: 'forward', kickoff: '2026-12-14', cal: CAL });
   assert.equal(fwd.schedule.finish, '2027-02-02'); assert.equal(fwd.feasibility, null); assert.deepEqual(fwd.warnings, []);
-  assert.equal(fwd.rows.length, 6 + 19);
+  assert.equal(fwd.rows.length, 6 + 20);
   const bwd = planTemplate({ templates: ACA, selection: SEL, mode: 'backward', goLive: '2027-03-31', notBefore: '2026-12-09', cal: CAL });
   assert.equal(bwd.feasibility.ok, true); assert.equal(bwd.schedule.latestKickoff, '2027-02-11');
   assert.throws(() => planTemplate({ templates: ACA, selection: SEL, mode: 'forward', cal: CAL }), /kick-off/);
@@ -241,5 +298,5 @@ test('planTemplate：正推、倒推、模式錯誤、缺日期、日曆涵蓋�
 test('planTemplate：沒選到的模組不會出現在計畫；階段若全空就不產生階段列', () => {
   const p = planTemplate({ templates: ACA, selection: { products: ['AVA'] }, mode: 'forward', kickoff: '2026-12-14', cal: CAL });
   assert.deepEqual(p.rows.filter((r) => r.kind === 'phase').map((r) => r.name), ['啟動', '上線']);
-  assert.equal(p.rows.length, 2 + 4);
+  assert.equal(p.rows.length, 2 + 5);
 });
