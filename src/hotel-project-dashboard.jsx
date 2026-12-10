@@ -3800,6 +3800,10 @@ const ProjectDetail = ({ project, isNew, onUpdate, onBack, onDelete, allPics, se
   // the DB refresh below (merging fresh basic/faq/batch2Checked) still goes through normally,
   // since that one is a deliberate, real change.
   const didMountRef = useRef(false);
+  // 寫入保護欄（2026-12-10）：這個元件的 state 是 mount 時從 project 複製的，只屬於 mount 當下那個專案。
+  // 如果 prop 的 project.id 之後變了（渲染處漏了 key 就會這樣），再用目前 state 組出 onUpdate 的內容，
+  // 等於把 A 專案的資料寫進 B 的 id。寧可不存也不要蓋別人，見 docs/lessons.md。
+  const mountedProjectIdRef = useRef(project.id);
 
   useEffect(() => {
     (async()=>{
@@ -3835,6 +3839,10 @@ const ProjectDetail = ({ project, isNew, onUpdate, onBack, onDelete, allPics, se
   useEffect(() => {
     if (!didMountRef.current) {
       didMountRef.current = true;
+      return;
+    }
+    if (project.id !== mountedProjectIdRef.current) {
+      console.error("[ProjectDetail] project.id 與 mount 時不同，略過自動儲存以免覆蓋別的專案", mountedProjectIdRef.current, "→", project.id);
       return;
     }
     setSaveStatus("saving");

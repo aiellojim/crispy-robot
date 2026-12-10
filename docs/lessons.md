@@ -110,3 +110,11 @@ UI 品味與產品決策只能問 Jim；高知識密度題（如 Safari RFC 8291
 - 規則：互動入口改用事件委派：bar 只帶 `data-drag="id|mode"` 屬性，外層容器掛**一個** `onPointerDown`，在 handler 內才讀 ref。這樣不會增加 lint 基準線（`hotel-project-dashboard.jsx` 目前 10 個既有問題，不能再多；`src/schedule` 必須乾淨）。
 - 正例：bar 帶 `data-drag="<id>|move"`，外層 `onPointerDown={onBodyDown}` 再用 `e.target.closest("[data-drag]")` 取出
 - 反例：每條 bar 各自 `onPointerDown`，在 render 期間把 ref 或讀 ref 的函式傳進去
+
+### #11 元件 state 從 props 複製時，渲染處一定要加 key（專案頁換專案會蓋資料）
+- 日期：2026-12-10
+- 觸發情境：在專案頁停留時用 Cmd+K（或 AI 面板）換到另一個專案。`ProjectDetail` 的 state 只在 mount 時從 `project` 複製，渲染處沒有 `key` 所以不會重新掛載；`[project.id]` effect 讀新專案 progress 後合併進舊 state，觸發自動儲存，`onUpdate({ ...新project, 舊info, 舊tasks })` 把舊專案欄位寫進新專案 id。實際事故：「測試大飯店」被「功能測試」蓋掉，當時沒有任何歷史可還原。
+- 規則：任何用 `useState(props.xxx)` 複製資料、又會自動儲存的元件，渲染處必須帶 `key={id}`。`ProjectDetail` 另有第二道保險：`project.id` 與 mount 時不同就略過自動儲存。
+- 防線：`projects`／`project_progress` 的每次 UPDATE／DELETE 會把改之前的整列存進 `row_history`（見 `supabase/migrations/20261210_row_history.sql`）。還原：`select old_row, changed_cols, changed_at from row_history where table_name='projects' and row_id='<專案 id>' order by changed_at desc;`
+- 正例：`<ProjectDetail key={activeProject.id} project={activeProject} .../>`
+- 反例：`<ProjectDetail project={activeProject} .../>`（換 activeId 時不重新掛載）
