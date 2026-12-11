@@ -82,7 +82,8 @@ export default function TemplateDialog({ templates, db, projectId, info, items, 
       for (const r of plan.rows) if (!idsRef.current.has(r.key)) idsRef.current.set(r.key, crypto.randomUUID());
       const payload = buildApplyPayload({ plan, projectId, ids: idsRef.current, existing: items });
       const res = await applyTemplate(db, projectId, payload);
-      onApplied({ ...res, mode: payload.mode, stageCount: payload.stageCount, itemCount: payload.itemCount, depCount: payload.deps.length });
+      onApplied({ ...res, mode: payload.mode, stageCount: payload.stageCount, itemCount: payload.itemCount, depCount: payload.deps.length,
+        templates: templates.map((t) => ({ id: t.id, version: t.version })) });
     } catch (e) {
       setErr(`${e.message || "套用失敗"}（這次沒有寫入任何項目；若畫面上其實已出現新項目，請重新整理頁面確認）`);
       setBusy(false);
