@@ -3,6 +3,7 @@ import { createPortal } from "react-dom";
 import { createClient } from "@supabase/supabase-js";
 import OrganicLoader from "./OrganicLoader.jsx";
 import SchedulePage from "./schedule/SchedulePage.jsx";
+import OverviewPage from "./overview/OverviewPage.jsx";
 import { useIme } from "./ime.js";
 import { healthOfProject, HEALTH_STYLE } from "./health/fromProject.js";
 import { waitingOnLabel } from "../supabase/functions/_shared/health.js";
@@ -5126,6 +5127,7 @@ const CommandPalette = ({ projects, meName, onOpenProject, onGoPage, onClose }) 
     const pages = [
       { kind:"page", id:"home",     label:"前往 專案列表", hint:"頁面" },
       { kind:"page", id:"calendar", label:"前往 專案行事曆", hint:"頁面" },
+      { kind:"page", id:"overview", label:"前往 跨專案里程碑", hint:"頁面" },
     ].filter(a => !needle || a.label.toLowerCase().includes(needle));
     let list = projects.map(p => ({ kind:"project", id:p.id, p, mine:isMine(p),
       // Epic 編號（2026-12-11）：只搜專案已綁定的 Epic，不即時查 Jira
@@ -5189,7 +5191,7 @@ const CommandPalette = ({ projects, meName, onOpenProject, onGoPage, onClose }) 
               outline:active?"1px solid var(--accent-border)":"none" };
             if (it.kind === "page") return (
               <button key={"pg-"+it.id} data-idx={i} role="option" aria-selected={active} onMouseEnter={()=>setSel(i)} onClick={()=>choose(it)} style={base}>
-                <Ico name={it.id==="home"?"home":"calendar"} size={14} color="var(--text-subtle)"/>
+                <Ico name={it.id==="home"?"home":it.id==="overview"?"layers":"calendar"} size={14} color="var(--text-subtle)"/>
                 <span style={{ fontSize:13, color:"var(--text)" }}>{it.label}</span>
                 <span style={{ marginLeft:"auto", fontSize:12, color:"var(--text-subtle)" }}>{it.hint}</span>
               </button>
@@ -5681,7 +5683,7 @@ export default function App() {
           )}
           {/* Page nav */}
           <div style={{ padding:"0 40px", display:"flex", borderTop:`1px solid ${C.border}` }}>
-            {[{ id:"home", label:"專案列表", ico:"home" }, { id:"calendar", label:"專案行事曆", ico:"calendar" }].map(({ id, label, ico }) => (
+            {[{ id:"home", label:"專案列表", ico:"home" }, { id:"calendar", label:"專案行事曆", ico:"calendar" }, { id:"overview", label:"跨專案里程碑", ico:"layers" }].map(({ id, label, ico }) => (
               <button key={id} onClick={()=>setPage(id)}
                 style={{ display:"flex", alignItems:"center", gap:7, padding:"12px 20px", background:"none", border:"none", fontFamily:"inherit",
                   borderBottom:`2.5px solid ${page===id?C.accent:"transparent"}`,
@@ -5750,6 +5752,8 @@ export default function App() {
       {/* Content */}
       {isDetailView
         ? <ProjectDetail key={activeProject.id} project={activeProject} isNew={isNew} onUpdate={handleUpdate} onBack={()=>setView("home")} onDelete={handleDelete} allPics={allPics} session={session} profile={profile} onOpenNotif={()=>setShowNotif(true)} notifVersion={notifVersion} initialStep={openStep}/>
+        : page==="overview"
+          ? <OverviewPage projects={projects} healthById={healthById} meName={profile?.display_name || ""} onOpenSchedule={(projectId) => handleOpen(projectId, 4)}/>
         : page==="calendar"
           ? <CalendarPage projects={projects} allTasks={allTasks} accessToken={session?.access_token} onOpenSchedule={(projectId) => handleOpen(projectId, 4)}/>
           : <HomePage meName={profile?.display_name || ""} projects={projects} healthById={healthById} onNew={handleNew} onOpen={handleOpen} onDelete={handleDelete} allPics={allPics} onOpenNotif={()=>setShowNotif(true)}/>
