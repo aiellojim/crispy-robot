@@ -13,6 +13,7 @@ export function newForm({ today, cal, parentId = '' }) {
   return {
     id: '', kind: 'task', name: '', description: '', start, duration: 1, end: start,
     parentId, pic: '', progress: 0, isInternal: false, url: '',
+    waitingOn: '', waitingOnOrig: '', waitingSince: '',
     dflt: { start, duration: 1, end: start }, // 切到「階段」會清空日期；切回其他類型時還原
   };
 }
@@ -31,6 +32,7 @@ export function formFromTask(t, cal) {
     start: n.start || '', duration, end: n.end || '',
     parentId: t.parent_id || '', pic: t.pic || '', progress: n.progress,
     isInternal: t.is_internal ?? true, url: t.url || '',
+    waitingOn: t.waiting_on || '', waitingOnOrig: t.waiting_on || '', waitingSince: t.waiting_since || '',
   };
 }
 
@@ -108,7 +110,7 @@ export function validateForm(form) {
  * 表單 → tasks 資料列。日期仍放在舊欄位：里程碑用 deadline，任務／階段用 period_start／period_end，
  * 所以行事曆、推播不用改。進度 100 = 已完成。
  */
-export function buildDbRow(form, { projectId, sortOrder, id }) {
+export function buildDbRow(form, { projectId, sortOrder, id, today = '' }) {
   const milestone = form.kind === 'milestone';
   const progress = Math.max(0, Math.min(100, Math.round(Number(form.progress) || 0)));
   return {
@@ -130,6 +132,13 @@ export function buildDbRow(form, { projectId, sortOrder, id }) {
     progress,
     duration_wd: milestone || form.duration === '' ? null : form.duration,
     start_constraint: 'auto',
+    // 「等誰」從沒設定過就不送這兩欄（upsert 不會動到既有值，資料庫還沒加欄位時也存得了）。
+    // 換了對象、或範本預設值第一次被人存過，就從今天起算卡住天數；沒換就保留原本的起算日。
+    ...(!form.waitingOn && !form.waitingOnOrig ? {} : {
+      waiting_on: form.waitingOn || null,
+      waiting_since: !form.waitingOn ? null
+        : form.waitingOn !== (form.waitingOnOrig || '') || !form.waitingSince ? (today || null) : form.waitingSince,
+    }),
   };
 }
 

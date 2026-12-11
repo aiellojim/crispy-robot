@@ -162,6 +162,14 @@
   6. 專案自訂休息日（飯店封館期）目前只有資料表、沒有編輯介面。
 - 已知限制：觸控裝置的拖曳未測；日／週／月縮放在週、月視圖拖曳解析度較粗（未測）；同層排序只能用上下移按鈕。
 
+### Dashboard 改進（2026-12-11，Jim 與 Machu 討論後實作，分支 `claude/dashboard-improvements-2026-12`，待 Jim 上線）
+- 還原點：`git tag before-dashboard-improvements-2026-12`。
+- 做了：健康度紅黃綠＋時程「等誰」欄位、每日 email digest（`send-digest`）、第一批／第二批副標、AI 面板範例問題／資料載入時間／交接摘要三段、套用範本自動存基準線＋附理由重存、記錄範本版本、跨專案里程碑分頁、Cmd+K 搜 Epic 編號、表單驗證規則清單（`docs/form-validation-rules.md`，只有文件）。
+- 上線順序：① 套 `supabase/migrations/20261211_dashboard_improvements.sql` → ② 合併前端（先合會因 `waiting_on` 欄位不存在而存不了時程項目）→ ③ 部署 `send-digest`（`--no-verify-jwt`）並設 `DIGEST_CRON_SECRET` → ④ Vault 建 `digest_cron_secret` 後套 `20261211b_send_digest_cron.sql` → ⑤ 先用 `?dry_run=1` 看一次內容。
+- 定義（不做功能）：escalation＝需要主管或其他部門介入才能推進，一般催件不算。
+- 不做／暫緩：飯店提醒信（客戶沒同意收）、客戶確認信連結欄位、Jira 同步提示、表單權限改造（#6）與表單欄位自動檢查。
+- 規則細節：範本帶進來的預設「等誰」不起算卡住天數，有人在時程裡存過才開始算（避免排了 10 天的資料收集一開始就變黃）；批次期限過了沒完成，比照逾期以工作日算。
+
 ### UX 優化 1–5（2026-10-06 已做，待 Jim 實機確認）
 - 還原點：`git tag before-ux-1-5-2026-10-06`。說明見 architecture.md「鍵盤／無障礙／確認框」。
 - 做了：① Esc 關閉（堆疊式）；② 全域 `:focus-visible`＋10 個可點卡片鍵盤化；③ `alert`／`window.confirm` 改站內確認框（含「開啟通知設定」直達通知面板；通知面板提升到 App 層）；④ 專案卡片／統計卡格線窄螢幕不再撐破；⑤ 減少動態效果。

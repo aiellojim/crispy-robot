@@ -3,7 +3,12 @@ import { createPortal } from "react-dom";
 import { createClient } from "@supabase/supabase-js";
 import OrganicLoader from "./OrganicLoader.jsx";
 import SchedulePage from "./schedule/SchedulePage.jsx";
+import OverviewPage from "./overview/OverviewPage.jsx";
 import { useIme } from "./ime.js";
+import { healthOfProject, HEALTH_STYLE } from "./health/fromProject.js";
+import { waitingOnLabel } from "../supabase/functions/_shared/health.js";
+import { localTodayIso } from "./schedule/layout.js";
+import { BASIC_ITEMS, FAQ_TV_ITEM, FAQ_ITEMS, ACA_ITEM, TMSP_ITEM, BATCH2_ITEMS, GW_ITEM } from "../supabase/functions/_shared/checklist.js";
 import { LIGHT_TOKENS, DARK_TOKENS } from "./theme.js";
 import { GLASS_BG, GLASS_BG_HOVER, RIM, RIM_HOVER, CTA_CLASS, tint, glassTint, PANEL_SHADOW, MODAL_SHADOW } from "./glassFx.js";
 
@@ -47,22 +52,15 @@ const PRODUCT_COLORS = {
   TMSP:"var(--prod-tmsp)", GW:"var(--prod-gw)", KMS:"var(--prod-kms)", SiteChat:"var(--prod-sitechat)", XViewer:"var(--prod-xviewer)"
 };
 
-// "TMS Pro 設定" 原本是這個陣列的第 10 項，但這個陣列整體只在 hasAva 時才會渲染/計入分母——
-// 導致純 TMSP（未選 AVA）的專案永遠看不到、也勾不到這個項目，且 canBatch1 也沒把 hasTmsp 算進去，
-// 整個第一批分頁會直接被鎖住。2026-08-17 起改成比照 ACA_ITEM 的獨立 item + 獨立 Card 模式，
-// 由 hasTmsp 單獨控制顯示（見 getFlags / canBatch1 / ProjectDetail 內的 TMS Pro Card）。
-const BASIC_ITEMS  = ["房型及機台擺放位置圖片","需申請後台權限的 email 帳號","樓層房號表及 WiFi 資訊","機台重啟（Check out）方式","是否需開啟打掃 & 勿擾功能","通話快捷鍵設定 & 分機提供","歡迎畫面背景","歡迎詞填寫","後台服務功能設定 & 送物 / 修繕項目清單"];
-const FAQ_TV_ITEM  = "電視頻道設定（若串接項目不含 IPTV 則不用填寫）";
+// checklist 項目本身（BASIC_ITEMS 等）在 supabase/functions/_shared/checklist.js，這裡只留畫面用的標籤與連結 key。
 // 顯示名稱（2026-12-09 起 FAQ 表統一在 KMS 維護，且含不靠 KMS 的後端設定項目）；DB key / 變數名稱維持 faq*
 const FAQ_LABEL    = "KMS 及後端設定";
-const FAQ_ITEMS    = ["飯店基本資訊","飯店內設施","飯店提供之服務","入住規則","備品清單",FAQ_TV_ITEM,"特別推薦美食景點"];
-const ACA_ITEM     = "轉接情境與歡迎詞設定";
 const ACA_LINK_KEY = "acaScenario";
-const TMSP_ITEM     = "TMS Pro 設定";
 const TMSP_LINK_KEY = "tmspSetup";
-const BATCH2_ITEMS     = ["機台 Showcase 設定","廣告設定","Pop-up QR code 內容設定"];
 const BATCH2_LINK_KEYS = ["showcase","ad","popupQR"];
-const GW_ITEM     = "GuestWeb 內容建置";
+// 第一批／第二批的完成定義副標（2026-12-11 Jim 定案文字）。名稱本身不改，只在分頁標題下補一行說明。
+const BATCH1_SUBTITLE = "讓系統能運作的基本資料：基礎設定、KMS 及後端設定（含 ACA、TMS Pro）。全部打勾代表資料已收齊並設定進系統。";
+const BATCH2_SUBTITLE = "機台畫面上的內容：Showcase、廣告、Pop-up QR code。全部打勾代表內容已收齊並上架。";
 const GW_LINK_KEY = "guestWeb";
 
 // AVA basic-settings 表單（Vercel 部署）— 飯店專屬填寫連結 = 這個網址 + ?p=<project.id>
@@ -1761,7 +1759,20 @@ const CalendarPage = ({ projects, allTasks, onOpenSchedule, accessToken }) => {
 
 
 // ─── HomePage ─────────────────────────────────────────────────
-const HomePage = ({ projects, onOpen, onDelete, onOpenNotif, meName }) => {
+// 健康度徽章：滑過去看原因；綠燈只顯示小圓點，不搶版面
+const HealthBadge = ({ health, compact = false }) => {
+  const st = HEALTH_STYLE[health.level];
+  const tip = health.reasons.length ? health.reasons.map(r => "・" + r.text).join("\n") : "沒有逾期、卡住或期限將到的項目";
+  if (health.level === "green" || compact)
+    return <span title={`${st.label}\n${tip}`} aria-label={st.label} style={{ display:"inline-block", width:9, height:9, borderRadius:"50%", background:st.dot, flexShrink:0 }}/>;
+  return (
+    <span title={tip} style={{ fontSize:12, color:st.dot, border:`1px solid ${st.dot}55`, background:`${st.dot}14`, borderRadius:6, padding:"2px 8px", fontWeight:500, display:"inline-flex", alignItems:"center", gap:5 }}>
+      <span style={{ width:7, height:7, borderRadius:"50%", background:st.dot }}/>{st.label}
+    </span>
+  );
+};
+
+const HomePage = ({ projects, onOpen, onDelete, onOpenNotif, meName, healthById = {} }) => {
   const [attnExpanded, setAttnExpanded] = useState(false);
   const [search,        setSearch]        = useState("");
   const [regionFilter,  setRegionFilter]  = useState("all");
@@ -2016,6 +2027,7 @@ const HomePage = ({ projects, onOpen, onDelete, onOpenNotif, meName }) => {
             const rd = proj.info.region==="其他"?(proj.info.regionOther||"其他"):proj.info.region;
             const d  = daysUntil(proj.info.launchDate);
             const isComplete = pct===100, isSoon = d!==null&&d>=0&&d<=30;
+            const health = healthById[proj.id];
             const nd = [
               { label:"第一批期限", date:proj.info.batch1Deadline },
               { label:"第二批期限", date:proj.info.batch2Deadline },
@@ -2101,11 +2113,17 @@ const HomePage = ({ projects, onOpen, onDelete, onOpenNotif, meName }) => {
                       {proj.info.hotelId && <span style={{ fontSize:12, color:C.textLight, fontFamily:"'DM Mono',monospace", background:C.bg, padding:"2px 7px", borderRadius:6 }}>#{proj.info.hotelId}</span>}
                       {rd && <span style={{ fontSize:12, background:C.accentLight, color:C.accentText, border:`1px solid ${C.accentBorder}`, borderRadius:6, padding:"2px 9px", fontWeight:400 }}>{rd}</span>}
                       {isComplete  && <span style={{ fontSize:12, background:C.greenLight, color:C.green, border:`1px solid ${C.green}33`, borderRadius:6, padding:"2px 9px", fontWeight:500 }}>✓ 完成</span>}
+                      {!isComplete && health && <HealthBadge health={health}/>}
                       {!isComplete && isSoon && <span style={{ fontSize:12, background:C.amberLight, color:C.amber, border:`1px solid ${C.amber}33`, borderRadius:6, padding:"2px 8px 2px 6px", fontWeight:500, display:"inline-flex", alignItems:"center", gap:4 }}><Ico name="rocket" size={11} color="var(--amber)"/>即將上線</span>}
                     </div>
                     {proj.info.address && <div style={{ display:"flex", alignItems:"center", gap:4, fontSize:12, color:C.textLight, marginTop:2 }}>
                       <Ico name="pin" size={12} color="var(--text-subtle)"/> {proj.info.address}
                     </div>}
+                    {!isComplete && health && health.level !== "green" && (
+                      <div style={{ fontSize:12, color:C.textMid, marginTop:4 }}>
+                        {health.reasons[0].text}{health.reasons.length > 1 ? `，另有 ${health.reasons.length - 1} 項` : ""}
+                      </div>
+                    )}
                   </div>
                   <button aria-label="移除專案" onClick={async e=>{ e.stopPropagation(); if(await askConfirm({ title:"移除專案", message:`確定要移除「${proj.info.name||"此專案"}」嗎？`, confirmLabel:"移除" })) onDelete(proj.id); }}
                     style={{ background:"none", border:`1px solid ${C.border}`, borderRadius:8, padding:"4px 9px",
@@ -2710,7 +2728,7 @@ function linkifyProjects(html, idx) {
 // 送出鈕貼底（bottom:8），單行時剛好置中、多行時貼在最後一行旁邊——慣例見 todo.md／對話紀錄。
 const AI_INPUT_MAX_H = 128;
 
-const AiPanel = ({ projects, allTasks, userName, onClose, onOpenProject }) => {
+const AiPanel = ({ projects, allTasks, userName, onClose, onOpenProject, healthById = {}, loadedAt = null }) => {
   useEscClose(onClose);
   const [msgs,   setMsgs]   = useState([]);
   const [input,  setInput]  = useState("");
@@ -2756,7 +2774,9 @@ const AiPanel = ({ projects, allTasks, userName, onClose, onOpenProject }) => {
               ? (t.deadline ? `截止:${t.deadline}` : "")
               : [t.period_start && `開始:${t.period_start}`, t.period_end && `結束:${t.period_end}`].filter(Boolean).join(" ");
             const vis = t.is_internal ? "內部" : "客戶可見";
-            return `  任務[${t.name||"未命名"}] ${dateStr} ${vis}${t.description ? ` 說明:${t.description}` : ""}`;
+            const state = t.completed ? "已完成" : "未完成";
+            const who = [t.pic && `負責:${t.pic}`, t.waiting_on && `等:${waitingOnLabel(t.waiting_on)}${t.waiting_since ? `(自${t.waiting_since})` : ""}`].filter(Boolean).join(" ");
+            return `  任務[${t.name||"未命名"}] ${dateStr} ${state} ${vis}${who ? " "+who : ""}${t.description ? ` 說明:${t.description}` : ""}`;
           }).join("\n")
         : "  （無任務）";
 
@@ -2772,6 +2792,7 @@ const AiPanel = ({ projects, allTasks, userName, onClose, onOpenProject }) => {
       return [
         `【${p.info.name||"未命名"}】 ID:${p.info.hotelId||"-"} PIC:${p.info.pic||"-"}`,
         `  產品:${prods} 串接:${intgs} 完成度:${pct}%`,
+        healthById[p.id] ? `  健康度:${HEALTH_STYLE[healthById[p.id].level].label}${healthById[p.id].reasons.length ? "（" + healthById[p.id].reasons.map(r=>r.text).join("；") + "）" : ""}` : "",
         `  ${[launch,dl1,dl2].filter(Boolean).join(" ")}`,
         uncheckedBasic.length  ? `  基礎設定未完成(${uncheckedBasic.length}):${uncheckedBasic.join("、")}` : "  基礎設定:全部完成",
         uncheckedFaq.length    ? `  ${FAQ_LABEL}未完成(${uncheckedFaq.length}):${uncheckedFaq.join("、")}` : `  ${FAQ_LABEL}:全部完成`,
@@ -2780,7 +2801,7 @@ const AiPanel = ({ projects, allTasks, userName, onClose, onOpenProject }) => {
         `  任務列表:\n${taskSummary}`,
       ].filter(l=>l!=="").join("\n");
     }).join("\n\n");
-  }, [projects, allTasks]);
+  }, [projects, allTasks, healthById]);
 
   const linkIdx = useMemo(() => buildProjectLinkRegex(projects), [projects]);
 
@@ -2865,7 +2886,10 @@ const AiPanel = ({ projects, allTasks, userName, onClose, onOpenProject }) => {
     const identityCtx = userName
       ? `目前使用者：${userName}。使用者說「我的」「我負責的」時，指 PIC 等於「${userName}」的專案（比對不分大小寫與空白）。若沒有任何專案的 PIC 相符，直接回答找不到 PIC 為「${userName}」的專案，不要猜測。`
       : `目前使用者身份未知（尚未設定顯示名稱）。使用者提到「我的」時，請先請對方告知自己的 PIC 名稱，不要猜測。`;
-    const systemPrompt = `你是飯店專案進度儀表板的 AI 助理。請根據以下專案資料，簡短、精確地回答問題（繁體中文、300字以內）。提到專案時請完整照抄資料中的專案名稱（不要縮寫或翻譯），系統會自動把名稱變成可點擊的連結。\n\n${identityCtx}\n\n專案資料：\n${projectCtx}${personaAddon}`;
+    // 交接摘要固定三段（2026-12-11 與 Machu 討論定案），讓接手的人每次看到同樣的結構
+    const handoverRule = `使用者要「交接摘要」時，針對指定 PIC 負責的每個專案，固定分三段輸出：1.專案（名稱、上線日、完成度、健康度）2.卡住項目（逾期或在等人的項目，寫明等誰、等了多久；沒有就寫「無」）3.下一個里程碑（最近一個未完成的里程碑或批次期限與日期）。這種要求不受 300 字限制，但每段保持精簡。`;
+    const dataTime = loadedAt ? `資料載入時間：${new Date(loadedAt).toLocaleString("zh-TW", { hour12:false })}（之後別人的修改不會反映在這份資料裡）。` : "";
+    const systemPrompt = `你是飯店專案進度儀表板的 AI 助理。請根據以下專案資料，簡短、精確地回答問題（繁體中文、300字以內）。提到專案時請完整照抄資料中的專案名稱（不要縮寫或翻譯），系統會自動把名稱變成可點擊的連結。\n\n${identityCtx}\n\n${handoverRule}\n${dataTime}\n\n專案資料：\n${projectCtx}${personaAddon}`;
 
     try {
       const res = await fetch(
@@ -2918,7 +2942,9 @@ const AiPanel = ({ projects, allTasks, userName, onClose, onOpenProject }) => {
             </div>
             <div>
               <div style={{ fontSize:14, fontWeight:500, color:"var(--text)" }}>AI 助理</div>
-              <div style={{ fontSize:12, color:"var(--text-subtle)" }}>Gemini 3.5 Flash Lite</div>
+              <div style={{ fontSize:12, color:"var(--text-subtle)" }}>
+                Gemini 3.5 Flash Lite{loadedAt ? ` · 資料載入於 ${new Date(loadedAt).toLocaleTimeString("zh-TW", { hour:"2-digit", minute:"2-digit", hour12:false })}` : ""}
+              </div>
             </div>
           </div>
           <CloseButton onClick={onClose} radius={8}/>
@@ -2936,7 +2962,7 @@ const AiPanel = ({ projects, allTasks, userName, onClose, onOpenProject }) => {
                 你好！我能讀取所有專案資料，<br/>有什麼可以幫到你的嗎？
               </div>
               <div style={{ display:"flex", flexDirection:"column", gap:7, width:"100%" }}>
-                {["有哪些專案快要到期？","完成度最低的是哪個？","現在有哪些事待完成？"].map(p => (
+                {["有哪些專案亮紅燈或黃燈？原因是什麼？","哪些項目在等飯店或廠商回覆？","我負責的專案有哪些事待完成？",`整理 ${userName || "某位 PIC"} 的交接摘要`].map(p => (
                   <button key={p} onClick={()=>sendText(p)}
                     style={{ padding:"9px 14px", borderRadius:8,
                       border:"1px solid var(--border)", background:"var(--surface-raised)",
@@ -4440,6 +4466,7 @@ const ProjectDetail = ({ project, isNew, onUpdate, onBack, onDelete, allPics, se
                     <span style={{ fontSize:12, background:C.greenLight, color:C.green, border:`1px solid ${C.green}44`, borderRadius:6, padding:"2px 10px", fontWeight:500 }}>第一批</span>
                     {info.batch1Deadline&&<span style={{ fontSize:12, color:C.textCanvas }}>期限：{info.batch1Deadline}</span>}
                   </div>
+                  <p style={{ fontSize:13, color:C.textMid, margin:"8px 0 0", lineHeight:1.6 }}>{BATCH1_SUBTITLE}</p>
                 </div>
                 {hasAva&&(
                   <Card>
@@ -4515,6 +4542,7 @@ const ProjectDetail = ({ project, isNew, onUpdate, onBack, onDelete, allPics, se
                     <span style={{ fontSize:12, background:C.purpleLight, color:C.purple, border:`1px solid ${C.purple}44`, borderRadius:6, padding:"2px 10px", fontWeight:500 }}>第二批</span>
                     {info.batch2Deadline&&<span style={{ fontSize:12, color:C.textCanvas }}>期限：{info.batch2Deadline}</span>}
                   </div>
+                  <p style={{ fontSize:13, color:C.textMid, margin:"8px 0 0", lineHeight:1.6 }}>{BATCH2_SUBTITLE}</p>
                 </div>
                 {hasAva&&BATCH2_ITEMS.map((item,idx)=>(
                   <Batch2Card key={item} title={item} isDone={!!batch2Checked[item]}
@@ -5099,9 +5127,11 @@ const CommandPalette = ({ projects, meName, onOpenProject, onGoPage, onClose }) 
     const pages = [
       { kind:"page", id:"home",     label:"前往 專案列表", hint:"頁面" },
       { kind:"page", id:"calendar", label:"前往 專案行事曆", hint:"頁面" },
+      { kind:"page", id:"overview", label:"前往 跨專案里程碑", hint:"頁面" },
     ].filter(a => !needle || a.label.toLowerCase().includes(needle));
     let list = projects.map(p => ({ kind:"project", id:p.id, p, mine:isMine(p),
-      hay:[p.info.name, p.info.hotelId, p.info.pic, p.info.region, ...(p.info.products||[])].filter(Boolean).join(" ").toLowerCase() }));
+      // Epic 編號（2026-12-11）：只搜專案已綁定的 Epic，不即時查 Jira
+      hay:[p.info.name, p.info.hotelId, p.info.pic, p.info.region, ...(p.info.products||[]), parseEpicId(p.info.jiraEpic)].filter(Boolean).join(" ").toLowerCase() }));
     if (needle) {
       const terms = needle.split(/\s+/).filter(Boolean);
       list = list.filter(x => terms.every(t => x.hay.includes(t)));
@@ -5147,7 +5177,7 @@ const CommandPalette = ({ projects, meName, onOpenProject, onGoPage, onClose }) 
           <Ico name="search" size={16} color="var(--text-subtle)"/>
           <input ref={inputRef} value={q} onChange={e=>{ setQ(e.target.value); setSel(0); }} onKeyDown={onKey}
             {...ime.props}
-            placeholder="搜尋飯店名稱、Hotel ID、PIC、地區、產品…" aria-label="搜尋專案"
+            placeholder="搜尋飯店名稱、Hotel ID、PIC、地區、產品、Epic 編號…" aria-label="搜尋專案"
             style={{ flex:1, minWidth:0, border:"none", outline:"none", background:"transparent", color:"var(--text)",
               fontSize:14, fontFamily:"inherit" }}/>
           <span style={{ fontSize:11, color:"var(--text-subtle)", border:"1px solid var(--border)", borderRadius:4, padding:"1px 6px", fontFamily:"'DM Mono',monospace" }}>Esc</span>
@@ -5161,7 +5191,7 @@ const CommandPalette = ({ projects, meName, onOpenProject, onGoPage, onClose }) 
               outline:active?"1px solid var(--accent-border)":"none" };
             if (it.kind === "page") return (
               <button key={"pg-"+it.id} data-idx={i} role="option" aria-selected={active} onMouseEnter={()=>setSel(i)} onClick={()=>choose(it)} style={base}>
-                <Ico name={it.id==="home"?"home":"calendar"} size={14} color="var(--text-subtle)"/>
+                <Ico name={it.id==="home"?"home":it.id==="overview"?"layers":"calendar"} size={14} color="var(--text-subtle)"/>
                 <span style={{ fontSize:13, color:"var(--text)" }}>{it.label}</span>
                 <span style={{ marginLeft:"auto", fontSize:12, color:"var(--text-subtle)" }}>{it.hint}</span>
               </button>
@@ -5209,6 +5239,13 @@ export default function App() {
   const [notifVersion, setNotifVersion] = useState(0);
   const [projects, setProjects] = useState([]);
   const [allTasks, setAllTasks] = useState([]);
+  const [calData, setCalData] = useState({ calRows: [], nwdRows: [] });
+  const [loadedAt, setLoadedAt] = useState(null); // 首頁資料從資料庫讀進來的時間（AI 面板顯示用）
+  // 專案健康度（紅黃綠）：規則在 supabase/functions/_shared/health.js，每日 digest 用同一份
+  const healthById = useMemo(() => {
+    const today = localTodayIso();
+    return Object.fromEntries(projects.map(p => [p.id, healthOfProject(p, { today, ...calData })]));
+  }, [projects, calData]);
   const [activeId, setActiveId] = useState(null);
   const [isNew,    setIsNew]    = useState(false);
   const [loading,  setLoading]  = useState(true);
@@ -5355,11 +5392,19 @@ export default function App() {
         (taskRows??[]).forEach(t => {
           if (!tasksByProject[t.project_id]) tasksByProject[t.project_id]=[];
           tasksByProject[t.project_id].push({ id:t.id, project_id:t.project_id, name:t.name||"", description:t.description||"", type:t.type||"deadline", deadline:t.deadline||"", period_start:t.period_start||"", period_end:t.period_end||"", url:t.url||"", is_internal:t.is_internal??true, completed:t.completed??false,
-            kind:t.kind??null, parent_id:t.parent_id??null, sort_order:t.sort_order??0, pic:t.pic||"", progress:t.progress??0, duration_wd:t.duration_wd??null, start_constraint:t.start_constraint||"auto" });
+            kind:t.kind??null, parent_id:t.parent_id??null, sort_order:t.sort_order??0, pic:t.pic||"", progress:t.progress??0, duration_wd:t.duration_wd??null, start_constraint:t.start_constraint||"auto",
+            waiting_on:t.waiting_on??null, waiting_since:t.waiting_since??null });
         });
         const projs = (rows??[]).map(r=>({ ...dbToUi(r,progMap[r.id]), tasks:tasksByProject[r.id]||[] }));
         setProjects(projs);
         setAllTasks(taskRows??[]);
+        setLoadedAt(Date.now());
+        // 健康度要用工作日曆算逾期／卡住天數；讀不到時退回只扣週末，不擋首頁載入
+        Promise.all([
+          sb.from("work_calendars").select("region,day,kind"),
+          sb.from("project_non_working_days").select("project_id,day,kind"),
+        ]).then(([a, b]) => setCalData({ calRows: a.data ?? [], nwdRows: b.data ?? [] }))
+          .catch(() => {});
         // Seed the diff baseline with what's actually in the DB right now, so the first edit in a
         // session only sends the column(s) that actually change (todo #10 fix).
         lastSavedRef.current = Object.fromEntries(projs.map(p => [p.id, uiToDb(p)]));
@@ -5638,7 +5683,7 @@ export default function App() {
           )}
           {/* Page nav */}
           <div style={{ padding:"0 40px", display:"flex", borderTop:`1px solid ${C.border}` }}>
-            {[{ id:"home", label:"專案列表", ico:"home" }, { id:"calendar", label:"專案行事曆", ico:"calendar" }].map(({ id, label, ico }) => (
+            {[{ id:"home", label:"專案列表", ico:"home" }, { id:"calendar", label:"專案行事曆", ico:"calendar" }, { id:"overview", label:"跨專案里程碑", ico:"layers" }].map(({ id, label, ico }) => (
               <button key={id} onClick={()=>setPage(id)}
                 style={{ display:"flex", alignItems:"center", gap:7, padding:"12px 20px", background:"none", border:"none", fontFamily:"inherit",
                   borderBottom:`2.5px solid ${page===id?C.accent:"transparent"}`,
@@ -5672,7 +5717,7 @@ export default function App() {
       <ConfirmHost/>
 
       {/* AI Panel */}
-      {showAi && <AiPanel projects={projects} allTasks={allTasks} userName={profile?.display_name || ""} onClose={()=>setShowAi(false)}
+      {showAi && <AiPanel projects={projects} allTasks={allTasks} healthById={healthById} loadedAt={loadedAt} userName={profile?.display_name || ""} onClose={()=>setShowAi(false)}
         onOpenProject={id=>{ setShowAi(false); handleOpen(id); }}/>}
 
       {/* 全域搜尋／跳轉（Cmd/Ctrl+K） */}
@@ -5707,9 +5752,11 @@ export default function App() {
       {/* Content */}
       {isDetailView
         ? <ProjectDetail key={activeProject.id} project={activeProject} isNew={isNew} onUpdate={handleUpdate} onBack={()=>setView("home")} onDelete={handleDelete} allPics={allPics} session={session} profile={profile} onOpenNotif={()=>setShowNotif(true)} notifVersion={notifVersion} initialStep={openStep}/>
+        : page==="overview"
+          ? <OverviewPage projects={projects} healthById={healthById} meName={profile?.display_name || ""} onOpenSchedule={(projectId) => handleOpen(projectId, 4)}/>
         : page==="calendar"
           ? <CalendarPage projects={projects} allTasks={allTasks} accessToken={session?.access_token} onOpenSchedule={(projectId) => handleOpen(projectId, 4)}/>
-          : <HomePage meName={profile?.display_name || ""} projects={projects} onNew={handleNew} onOpen={handleOpen} onDelete={handleDelete} allPics={allPics} onOpenNotif={()=>setShowNotif(true)}/>
+          : <HomePage meName={profile?.display_name || ""} projects={projects} healthById={healthById} onNew={handleNew} onOpen={handleOpen} onDelete={handleDelete} allPics={allPics} onOpenNotif={()=>setShowNotif(true)}/>
       }
     </div>
   );

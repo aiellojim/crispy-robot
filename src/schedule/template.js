@@ -19,6 +19,8 @@
 //   - scheduleBackward：給上線日 → 每項最晚日期、最晚 kick-off；與「最早可開始日」比較得到可行性與不足的工作日數。
 //   - 里程碑佔一個工作日（起訖同日）；FS 的後續從前置完成的下一個工作日起算，所以兩個相鄰里程碑會差一個工作日。
 
+import { waitingOnFromOwner } from '../../supabase/functions/_shared/health.js';
+
 import {
   addWorkdays, endFromStart, fsEarliestStart, snapBackward, snapForward, startFromEnd, workdaysBetween,
 } from './dates.js';
@@ -191,6 +193,7 @@ export function expandTemplates(templates, selection = {}) {
     items.push({
       id: it.id, module: it.module, stage: it.stage, name: it.name, kind: it.kind, days: it.days,
       preds, owner: it.owner ?? '', customerVisible: it.customerVisible !== false, note: it.note ?? '',
+      waitingOn: it.waitingOn ?? waitingOnFromOwner(it.owner) ?? '',
     });
   }
   // 階段順序：以第一次出現為準
@@ -333,7 +336,7 @@ export function toTaskRows({ items, stages }, dates) {
       key: it.id, templateId: it.id, kind: it.kind, name: it.name,
       start: d.start, end: d.end, duration: it.kind === 'milestone' ? '' : it.days,
       parentKey: `stage:${it.stage}`, pic: it.owner, isInternal: !it.customerVisible,
-      description: '', url: '', progress: 0, sortOrder: n,
+      description: '', url: '', progress: 0, sortOrder: n, waitingOn: it.waitingOn,
     });
   }
   const deps = [];

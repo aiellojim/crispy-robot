@@ -18,6 +18,8 @@ import TaskEditor from "./TaskEditor.jsx";
 import ExportDialog from "./ExportDialog.jsx";
 import ShiftPreview from "./ShiftPreview.jsx";
 import TemplateDialog from "./TemplateDialog.jsx";
+import BaselineDialog from "./BaselineDialog.jsx";
+import { saveBaseline, loadBaselineInfo } from "./baseline.js";
 import { TEMPLATES } from "./templates/index.js";
 import { CTA_CLASS } from "../glassFx.js";
 
@@ -201,6 +203,22 @@ export default function SchedulePage({ db, projectId, region, info, tasks, glass
     }
   }, [range.startN]); // eslint-disable-line react-hooks/exhaustive-deps
 
+  // ── 基準線（2026-12-11）：套用範本時自動存、之後手動重存要寫理由；表還沒建時整段不顯示 ──
+  const [blState, setBlState] = useState({ key: "", status: "loading", latest: null, template: null, count: 0 });
+  const bl = blState.key === projectId ? blState : { key: projectId, status: "loading", latest: null, template: null, count: 0 };
+  const [rebaselining, setRebaselining] = useState(false);
+  useEffect(() => {
+    let off = false;
+    loadBaselineInfo(db, projectId).then((r) => { if (!off) setBlState({ key: projectId, ...r }); });
+    return () => { off = true; };
+  }, [db, projectId]);
+  const recordBaseline = async (args) => {
+    const row = await saveBaseline(db, { projectId, goLive: info?.launchDate || "", ...args });
+    setBlState((s) => (s.key === projectId ? { ...s, status: "ready", latest: row, count: s.count + 1, template: row.template_id ? row : s.template } : s));
+    return row;
+  };
+  const fmtTime = (ts) => { const d = new Date(ts); return isNaN(d) ? "" : `${d.getFullYear()}/${d.getMonth() + 1}/${d.getDate()}`; };
+
   // ── 套用標準範本（3b）：RPC 已在資料庫一次寫完，這裡只把回傳的列併進畫面狀態 ──
   const templateApplied = (res) => {
     const added = res.tasks.map(toStateTask);
@@ -208,6 +226,12 @@ export default function SchedulePage({ db, projectId, region, info, tasks, glass
     changeDeps((rows) => [...rows, ...res.deps.map(normalizeDep).filter((d) => !rows.some((r) => r.id === d.id))]);
     setApplyingTpl(false);
     showToast({ msg: `已${res.mode === "append" ? "附加" : "建立"}範本：${res.stageCount} 個階段、${res.itemCount} 個項目、${res.depCount} 條相依` });
+    // 啟動基準線：用套用後的完整時程（既有＋新加）存一份，並記下範本版本
+    if (bl.status !== "unavailable") {
+      const all = [...(tasks ?? []).filter((t) => !added.some((a) => a.id === t.id)), ...added];
+      recordBaseline({ kind: "auto", templates: res.templates, tasks: all })
+        .catch((e) => showToast({ msg: `時程已建立，但基準線沒有存成功：${e.message}`, tone: "error" }));
+    }
   };
 
   // ── 編輯：寫入 tasks 成功後才更新畫面狀態；失敗 throw，由編輯視窗顯示錯誤 ──
@@ -274,7 +298,7 @@ export default function SchedulePage({ db, projectId, region, info, tasks, glass
     const id = existing ? existing.id : crypto.randomUUID();
     const sameParent = existing && (existing.parent_id || "") === (form.parentId || "");
     const sortOrder = sameParent ? (existing.sort_order ?? 0) : nextSortOrder(items.filter((i) => i.id !== id), form.parentId);
-    const row = buildDbRow(form, { projectId, sortOrder, id });
+    const row = buildDbRow(form, { projectId, sortOrder, id, today });
     // 既有的任務／里程碑改了日期（或上次順延沒寫成功）：先算會連動哪些後續項目，讓使用者確認
     let shift = null;
     if (existing && row.kind !== "phase" && dep.status === "ready") {
@@ -783,11 +807,23 @@ export default function SchedulePage({ db, projectId, region, info, tasks, glass
             點一下編輯，拖曳移動、拖兩端調整長度；專案資訊的日期為唯讀
             {regionLabel && <span> · 工作日曆：{regionLabel}</span>}
           </p>
+          {bl.status === "ready" && (bl.template || bl.latest) && (
+            <p style={{ fontSize: 12, color: "var(--text-subtle)", margin: "4px 0 0" }}>
+              {bl.template && <span>範本：{bl.template.template_id} v{bl.template.template_version}（{fmtTime(bl.template.created_at)} 套用）</span>}
+              {bl.template && bl.latest && " · "}
+              {bl.latest && <span title={bl.latest.reason || ""}>基準線：{fmtTime(bl.latest.created_at)}{bl.latest.kind === "auto" ? "（自動）" : "（手動重存）"}{bl.count > 1 ? `，共 ${bl.count} 份` : ""}</span>}
+            </p>
+          )}
         </div>
         <div style={{ display: "flex", gap: 10, alignItems: "center" }}>
         <button onClick={() => setApplyingTpl(true)} disabled={cal.status !== "ready" || dep.status !== "ready"} title="依產品套用標準時程範本"
           style={{ background: "var(--surface)", color: "var(--text-mid)", border: "1px solid var(--border)", borderRadius: 8, padding: "8px 16px", fontSize: 13,
             cursor: cal.status === "ready" && dep.status === "ready" ? "pointer" : "default", opacity: cal.status === "ready" && dep.status === "ready" ? 1 : 0.5, fontFamily: "inherit" }}>套用範本</button>
+        {bl.status === "ready" && hasItems && (
+          <button onClick={() => setRebaselining(true)} title="把目前的時程存成新的計畫基準（要寫理由）"
+            style={{ background: "var(--surface)", color: "var(--text-mid)", border: "1px solid var(--border)", borderRadius: 8, padding: "8px 16px", fontSize: 13,
+              cursor: "pointer", fontFamily: "inherit" }}>重存基準線</button>
+        )}
         <button onClick={() => setExporting(true)} disabled={cal.status === "loading" || !hasItems}
           style={{ background: "var(--surface)", color: "var(--text-mid)", border: "1px solid var(--border)", borderRadius: 8, padding: "8px 16px", fontSize: 13,
             cursor: cal.status === "loading" || !hasItems ? "default" : "pointer", opacity: cal.status === "loading" || !hasItems ? 0.5 : 1, fontFamily: "inherit" }}>匯出</button>
@@ -914,6 +950,10 @@ export default function SchedulePage({ db, projectId, region, info, tasks, glass
       {applyingTpl && (
         <TemplateDialog templates={TEMPLATES} db={db} projectId={projectId} info={info} items={items} cal={calendar} today={today} fmt={fmt}
           useEsc={useEsc} onApplied={templateApplied} onClose={() => setApplyingTpl(false)}/>
+      )}
+      {rebaselining && (
+        <BaselineDialog latest={bl.latest} fmtTime={fmtTime} useEsc={useEsc} onClose={() => setRebaselining(false)}
+          onSave={async (reason) => { await recordBaseline({ kind: "manual", reason, tasks }); setRebaselining(false); showToast({ msg: "已存成新的基準線" }); }}/>
       )}
       {exporting && (
         <ExportDialog hotelName={info?.name} items={items} deps={depRows} cal={calendar} today={today} useEsc={useEsc} onClose={() => setExporting(false)}/>
