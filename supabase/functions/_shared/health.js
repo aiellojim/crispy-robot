@@ -59,6 +59,15 @@ export function isWorkday(iso, cal) {
   return w !== 0 && w !== 6;
 }
 
+/** iso 是否為它那一週（週一到週日）的第一個工作日。週報用：週一放假就順延到當週下一個工作日。 */
+export function isFirstWorkdayOfWeek(iso, cal) {
+  if (!isWorkday(iso, cal)) return false;
+  const n = dn(iso);
+  const dow = (new Date(n * DAY).getUTCDay() + 6) % 7; // 週一 = 0
+  for (let x = n - dow; x < n; x++) if (isWorkday(isoOf(x), cal)) return false;
+  return true;
+}
+
 /** (from, to] 之間的工作日數；to <= from 時為 0。 */
 export function workdaysAfter(fromIso, toIso, cal) {
   const a = dn(fromIso), b = Math.min(dn(toIso), dn(fromIso) + MAX_SPAN);

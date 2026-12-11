@@ -1,16 +1,18 @@
 // supabase/functions/send-digest/index.ts
-// 每日 email digest（2026-12-11）：平日台灣 08:30 由 pg_cron 觸發（見 migrations/20261211b_send_digest_cron.sql）。
+// 每週 email digest（週報）：pg_cron 平日台灣 08:30 都會呼叫（見 migrations/20261211b_send_digest_cron.sql），
+// 但只在「當週第一個台灣工作日」真的寄（通常是週一；週一放假就順延），其他天直接回 skipped。
+// 2026-12-11 原本是每日一封，同日 Jim 改成週報。
 // 部署：supabase functions deploy send-digest --no-verify-jwt
 //   需要的環境變數：SUPABASE_URL、SUPABASE_SERVICE_ROLE_KEY（平台內建）、SMTP_HOST／SMTP_PORT／SMTP_USER／SMTP_PASS（沿用 send-email）、
 //   DIGEST_CRON_SECRET（自己產生的隨機字串，和 Vault 的 digest_cron_secret 同值）
 // 呼叫一定要帶 x-digest-secret；沒設定 DIGEST_CRON_SECRET 時一律拒絕。
 // 測試：POST ?dry_run=1 只回傳每位 PIC 會收到什麼，不寄信、不寫資料庫。
 //       POST ?only=<PIC 名稱> 只處理這位 PIC、真的寄給他本人，但不寫 digest_runs／project_health_daily，
-//       也不管「和上一封相同就不寄」，所以試寄不會影響正式那封的比對。
+//       也不管今天是不是寄送日，所以試寄不會影響正式那封的比對。dry_run 同樣不看寄送日。
 // 規則：健康度在 _shared/health.js、內容在 _shared/digest.js；收件人只限 @aiello.ai。
 
 import nodemailer from "npm:nodemailer@6.9.9";
-import { projectHealth, calFromRows, taskForHealth, isWorkday } from "../_shared/health.js";
+import { projectHealth, calFromRows, taskForHealth, isWorkday, isFirstWorkdayOfWeek } from "../_shared/health.js";
 import { batchStatus } from "../_shared/checklist.js";
 import { buildDigest, digestEmail } from "../_shared/digest.js";
 
@@ -63,6 +65,7 @@ Deno.serve(async (req) => {
 
     const homeCal = calFromRows((calRows as any[]).filter((r) => r.region === HOME_REGION));
     if (!isWorkday(today, homeCal)) return json({ skipped: `${today} 是${HOME_REGION}休息日` });
+    if (record && !isFirstWorkdayOfWeek(today, homeCal)) return json({ skipped: `${today} 不是本週第一個工作日，週報只在那天寄` });
 
     const progMap = new Map((progress as any[]).map((p) => [p.project_id, p]));
     const tasksBy = new Map<string, any[]>();
@@ -114,7 +117,7 @@ Deno.serve(async (req) => {
       const digest = buildDigest({ today, projects: mine, prevKeys: prevKeys.get(picKey) ?? [] });
       const base = { pic: picName, items: digest.items.length, turnedRed: digest.turnedRed.length };
       if (!to || !/@aiello\.ai$/i.test(to)) { results.push({ ...base, status: "skipped", why: "找不到 @aiello.ai 信箱" }); continue; }
-      if (!only && !digest.changed) { results.push({ ...base, status: "skipped", why: "和上一封相同或沒有項目" }); runs.push({ pic: picName, day: today, items: digest.keys, sent: false }); continue; }
+      if (!only && !digest.changed) { results.push({ ...base, status: "skipped", why: "本週沒有項目" }); runs.push({ pic: picName, day: today, items: digest.keys, sent: false }); continue; }
       const { subject, html } = digestEmail({ picName, today, digest, projects: mine, dashboard: DASHBOARD });
       if (dryRun) { results.push({ ...base, status: "would-send", subject, lines: digest.items.map((i) => `${i.project}：${i.text}`) }); continue; }
       try {
