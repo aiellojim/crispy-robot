@@ -222,8 +222,8 @@ test('applyKind：新增表單切到階段會清空日期；切回任務還原�
 test('buildDbRow：「等誰」換對象或第一次存才從今天起算，沒換就保留原起算日', () => {
   const f = { ...newForm({ today: '2026-12-07', cal: CAL }), name: 'a' };
   const opt = { projectId: 'p', sortOrder: 1, id: 'i', today: '2026-12-11' };
-  assert.equal(buildDbRow(f, opt).waiting_on, null);
-  assert.equal(buildDbRow(f, opt).waiting_since, null);
+  assert.ok(!('waiting_on' in buildDbRow(f, opt))); // 沒設定過就不送，不會蓋掉、也不需要欄位存在
+  assert.equal(buildDbRow({ ...f, waitingOn: '', waitingOnOrig: 'rd' }, opt).waiting_on, null);
   const changed = buildDbRow({ ...f, waitingOn: 'hotel', waitingOnOrig: 'rd', waitingSince: '2026-12-01' }, opt);
   assert.equal(changed.waiting_since, '2026-12-11');
   const same = buildDbRow({ ...f, waitingOn: 'hotel', waitingOnOrig: 'hotel', waitingSince: '2026-12-01' }, opt);

@@ -132,10 +132,13 @@ export function buildDbRow(form, { projectId, sortOrder, id, today = '' }) {
     progress,
     duration_wd: milestone || form.duration === '' ? null : form.duration,
     start_constraint: 'auto',
-    // 「等誰」換了對象、或範本預設值第一次被人存過，就從今天起算卡住天數；沒換就保留原本的起算日
-    waiting_on: form.waitingOn || null,
-    waiting_since: !form.waitingOn ? null
-      : form.waitingOn !== (form.waitingOnOrig || '') || !form.waitingSince ? (today || null) : form.waitingSince,
+    // 「等誰」從沒設定過就不送這兩欄（upsert 不會動到既有值，資料庫還沒加欄位時也存得了）。
+    // 換了對象、或範本預設值第一次被人存過，就從今天起算卡住天數；沒換就保留原本的起算日。
+    ...(!form.waitingOn && !form.waitingOnOrig ? {} : {
+      waiting_on: form.waitingOn || null,
+      waiting_since: !form.waitingOn ? null
+        : form.waitingOn !== (form.waitingOnOrig || '') || !form.waitingSince ? (today || null) : form.waitingSince,
+    }),
   };
 }
 
