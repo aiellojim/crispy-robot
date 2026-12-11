@@ -6,7 +6,7 @@
 //       上線日 14 天內第一批仍未完成／批次期限已過超過 5 個工作日仍未完成
 //   黃：逾期 1–5 個工作日／卡住等人 5–10 個工作日／上線日 30 天內第一批仍未完成／
 //       批次期限 7 天內（或已過 1–5 個工作日）仍未完成
-//   其餘綠。
+//   其餘綠。上線日已過（今天之前）的專案不看批次期限，逾期／卡住的項目照算。
 // 「卡住」＝項目已開始、未完成，「等誰」不是內部，而且有人在時程裡設定過「等誰」（waiting_since 有值）；
 // 天數從 waiting_since 起算（但不早於項目起日）。範本帶進來的預設「等誰」沒有 waiting_since，不算卡住，
 // 避免本來就排了 10 天的飯店資料收集一開始就被標黃；這類項目拖延時由「逾期」規則抓。
@@ -142,8 +142,10 @@ export function projectHealth({ today, info = {}, batches, tasks = [], cal }) {
     if (d <= R.redGoLiveDays) add("red", "golive", `上線日剩 ${d} 天，第一批還沒完成`);
     else if (d <= R.yellowGoLiveDays) add("yellow", "golive", `上線日剩 ${d} 天，第一批還沒完成`);
   }
+  // 上線日已過的專案不再看批次期限（Jim 12/11 決定）：上線後還沒勾完的 checklist 多半只是沒回頭勾，不是真的卡住。
+  const launched = !!launch && launch < today;
   [["第一批", okIso(info.batch1Deadline), b1], ["第二批", okIso(info.batch2Deadline), b2]].forEach(([label, dl, b]) => {
-    if (!dl || !b?.applicable || b.done) return;
+    if (launched || !dl || !b?.applicable || b.done) return;
     if (dl >= today) {
       const d = calendarDays(today, dl);
       if (d <= R.yellowBatchDays) add("yellow", "batch", `${label}期限剩 ${d} 天，還沒完成`);
