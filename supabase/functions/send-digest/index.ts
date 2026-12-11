@@ -5,6 +5,8 @@
 //   DIGEST_CRON_SECRET（自己產生的隨機字串，和 Vault 的 digest_cron_secret 同值）
 // 呼叫一定要帶 x-digest-secret；沒設定 DIGEST_CRON_SECRET 時一律拒絕。
 // 測試：POST ?dry_run=1 只回傳每位 PIC 會收到什麼，不寄信、不寫資料庫。
+//       POST ?only=<PIC 名稱> 只處理這位 PIC、真的寄給他本人，但不寫 digest_runs／project_health_daily，
+//       也不管「和上一封相同就不寄」，所以試寄不會影響正式那封的比對。
 // 規則：健康度在 _shared/health.js、內容在 _shared/digest.js；收件人只限 @aiello.ai。
 
 import nodemailer from "npm:nodemailer@6.9.9";
@@ -40,7 +42,10 @@ const norm = (s: string) => String(s ?? "").trim().toLowerCase();
 
 Deno.serve(async (req) => {
   if (!SECRET || req.headers.get("x-digest-secret") !== SECRET) return json({ error: "unauthorized" }, 401);
-  const dryRun = new URL(req.url).searchParams.get("dry_run") === "1";
+  const params = new URL(req.url).searchParams;
+  const dryRun = params.get("dry_run") === "1";
+  const only = norm(params.get("only") ?? "");
+  const record = !dryRun && !only; // 試寄（only）不寫紀錄
 
   try {
     const today = taipeiToday();
@@ -102,31 +107,33 @@ Deno.serve(async (req) => {
     });
 
     for (const [picKey, mine] of byPic) {
+      if (only && picKey !== only) continue;
       const prof = (profiles as any[]).find((u) => norm(u.display_name) === picKey);
       const to = prof ? emailOf(prof) : "";
       const picName = mine[0].pic;
       const digest = buildDigest({ today, projects: mine, prevKeys: prevKeys.get(picKey) ?? [] });
       const base = { pic: picName, items: digest.items.length, turnedRed: digest.turnedRed.length };
       if (!to || !/@aiello\.ai$/i.test(to)) { results.push({ ...base, status: "skipped", why: "找不到 @aiello.ai 信箱" }); continue; }
-      if (!digest.changed) { results.push({ ...base, status: "skipped", why: "和上一封相同或沒有項目" }); runs.push({ pic: picName, day: today, items: digest.keys, sent: false }); continue; }
+      if (!only && !digest.changed) { results.push({ ...base, status: "skipped", why: "和上一封相同或沒有項目" }); runs.push({ pic: picName, day: today, items: digest.keys, sent: false }); continue; }
       const { subject, html } = digestEmail({ picName, today, digest, projects: mine, dashboard: DASHBOARD });
       if (dryRun) { results.push({ ...base, status: "would-send", subject, lines: digest.items.map((i) => `${i.project}：${i.text}`) }); continue; }
       try {
         await transporter!.sendMail({ from: FROM, to, subject, html });
         results.push({ ...base, status: "sent" });
-        runs.push({ pic: picName, day: today, items: digest.keys, sent: true });
+        if (record) runs.push({ pic: picName, day: today, items: digest.keys, sent: true });
       } catch (err: any) {
         results.push({ ...base, status: "error", error: err?.message ?? String(err) });
       }
     }
 
-    if (!dryRun) {
+    if (only && !results.length) return json({ error: `找不到 PIC：${params.get("only")}` }, 404);
+    if (record) {
       const healthRows = evaluated.map((e) => ({ project_id: e.id, day: today, level: e.health.level, reasons: e.health.reasons }));
       const upsert = { method: "POST", headers: { Prefer: "resolution=merge-duplicates,return=minimal" } };
       if (healthRows.length) await rest("/rest/v1/project_health_daily?on_conflict=project_id,day", { ...upsert, body: JSON.stringify(healthRows) });
       if (runs.length) await rest("/rest/v1/digest_runs?on_conflict=pic,day", { ...upsert, body: JSON.stringify(runs) });
     }
-    return json({ today, dryRun, results });
+    return json({ today, dryRun, only: only || null, results });
   } catch (err: any) {
     return json({ error: err?.message ?? String(err) }, 500);
   }
