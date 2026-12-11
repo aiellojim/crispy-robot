@@ -67,6 +67,7 @@ export function buildApplyPayload({ plan, projectId, ids, existing }) {
     const db = buildDbRow({ ...r, parentId: parentId ?? '' }, { projectId, sortOrder, id });
     delete db.project_id; // RPC 一律用 p_project_id，不吃列內的值
     delete db.start_constraint;
+    delete db.waiting_since; // 範本帶的「等誰」是預設值，不起算卡住天數
     return db;
   });
   // 階段必須排在底下的項目之前（RPC 要求上層先寫入）

@@ -7,8 +7,10 @@
 //   黃：逾期 1–5 個工作日／卡住等人 5–10 個工作日／上線日 30 天內第一批仍未完成／
 //       批次期限 7 天內（或已過 1–5 個工作日）仍未完成
 //   其餘綠。
-// 「卡住」＝項目已開始、未完成，且「等誰」不是內部；天數從 waiting_since（改「等誰」那天）起算，
-// 沒有 waiting_since 就從項目起日起算。工作日以週一到週五為準，扣掉傳入日曆的休息日、加回補班日。
+// 「卡住」＝項目已開始、未完成，「等誰」不是內部，而且有人在時程裡設定過「等誰」（waiting_since 有值）；
+// 天數從 waiting_since 起算（但不早於項目起日）。範本帶進來的預設「等誰」沒有 waiting_since，不算卡住，
+// 避免本來就排了 10 天的飯店資料收集一開始就被標黃；這類項目拖延時由「逾期」規則抓。
+// 工作日以週一到週五為準，扣掉傳入日曆的休息日、加回補班日。
 
 export const HEALTH_RULES = {
   redOverdueWd: 5,
@@ -67,15 +69,27 @@ export function workdaysAfter(fromIso, toIso, cal) {
 
 export const calendarDays = (fromIso, toIso) => dn(toIso) - dn(fromIso);
 
-/** work_calendars／project_non_working_days 的列 → cal。 */
-export function calFromRows(rows = []) {
-  const holidays = new Set(), workdays = new Set();
-  for (const r of rows) {
+/** work_calendars／project_non_working_days 的列 → cal。同一天出現多次時以後面的為準（專案的列放後面就能覆蓋地區）。 */
+export function calFromRows(...lists) {
+  const byDay = new Map();
+  for (const rows of lists) for (const r of rows || []) {
     const d = okIso(r.day);
-    if (!d) continue;
-    if (r.kind === "workday") workdays.add(d); else holidays.add(d);
+    if (d) byDay.set(d, r.kind === "workday" ? "workday" : "holiday");
   }
+  const holidays = new Set(), workdays = new Set();
+  for (const [d, k] of byDay) (k === "workday" ? workdays : holidays).add(d);
   return { holidays, workdays };
+}
+
+/** tasks 資料列（或 App 狀態裡的任務）→ projectHealth 用的格式。里程碑日期在 deadline，任務／階段在 period_start／period_end。 */
+export function taskForHealth(t) {
+  const kind = t.kind || (t.type === "deadline" ? "milestone" : "task");
+  const start = kind === "milestone" ? okIso(t.deadline) ?? okIso(t.period_start) : okIso(t.period_start) ?? okIso(t.deadline);
+  const end = kind === "milestone" ? start : okIso(t.period_end) ?? start;
+  return {
+    id: t.id, name: (t.name || "").trim() || "（未命名）", kind, start, end, completed: !!t.completed,
+    waitingOn: t.waiting_on || null, waitingSince: t.waiting_since || null, pic: t.pic || "",
+  };
 }
 
 const LEVEL_RANK = { green: 0, yellow: 1, red: 2 };
@@ -105,8 +119,9 @@ export function projectHealth({ today, info = {}, batches, tasks = [], cal }) {
       if (days >= 1) overdue.push({ id: t.id, name: t.name, days });
     }
     const w = t.waitingOn;
-    if (w && w !== "internal" && start && start <= today) {
-      const since = okIso(t.waitingSince) && okIso(t.waitingSince) > start ? okIso(t.waitingSince) : start;
+    const ws = okIso(t.waitingSince);
+    if (w && w !== "internal" && ws && start && start <= today) {
+      const since = ws > start ? ws : start;
       const days = since <= today ? workdaysAfter(since, today, cal) : 0;
       if (days >= R.yellowStuckWd) stuck.push({ id: t.id, name: t.name, waitingOn: w, days });
     }

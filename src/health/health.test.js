@@ -28,8 +28,9 @@ test("已完成與階段不算逾期", () => {
   assert.equal(h.level, "green");
 });
 
-test("卡住等人：內部不算；10 個工作日黃、11 個紅", () => {
-  const base = { start: "2026-11-27", end: "2026-12-31" };
+test("卡住等人：內部不算、範本預設（沒有 waitingSince）不算；10 個工作日黃、11 個紅", () => {
+  const base = { start: "2026-11-20", end: "2026-12-31", waitingSince: "2026-11-27" };
+  assert.equal(projectHealth({ today: "2026-12-11", batches: none, tasks: [t({ start: "2026-11-01", end: "2026-12-31", waitingOn: "hotel" })] }).level, "green");
   assert.equal(projectHealth({ today: "2026-12-11", batches: none, tasks: [t({ ...base, waitingOn: "internal" })] }).level, "green");
   const y = projectHealth({ today: "2026-12-11", batches: none, tasks: [t({ ...base, waitingOn: "hotel" })] });
   assert.equal(y.stuck[0].days, 10);
@@ -69,4 +70,16 @@ test("batchStatus 依產品決定項目，IPTV 才算電視頻道", () => {
   const gw = batchStatus(["GW"], [], {});
   assert.ok(!gw.batch1.missing.some((m) => m.startsWith("電視頻道")));
   assert.ok(batchStatus(["GW"], ["IPTV"], {}).batch1.missing.some((m) => m.startsWith("電視頻道")));
+});
+
+test("taskForHealth 與 healthOfProject：里程碑用 deadline、專案休息日覆蓋地區日曆", async () => {
+  const { taskForHealth } = await import("../../supabase/functions/_shared/health.js");
+  const { healthOfProject } = await import("./fromProject.js");
+  assert.equal(taskForHealth({ kind: "milestone", deadline: "2026-12-01", name: "m" }).end, "2026-12-01");
+  const proj = { id: "p1", info: { products: [], integrations: [], region: "台灣" }, basicChecked: {}, faqChecked: {}, batch2Checked: {},
+    tasks: [{ kind: "task", name: "a", period_start: "2026-11-30", period_end: "2026-12-04", completed: false }] };
+  assert.equal(healthOfProject(proj, { today: "2026-12-11" }).level, "yellow");
+  // 12/7–12/11 全是專案休息日 → 逾期 0 個工作日
+  const nwdRows = ["07", "08", "09", "10", "11"].map((d) => ({ project_id: "p1", day: `2026-12-${d}`, kind: "holiday" }));
+  assert.equal(healthOfProject(proj, { today: "2026-12-11", nwdRows }).level, "green");
 });

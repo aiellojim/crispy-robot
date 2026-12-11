@@ -8,6 +8,7 @@ import { useIme } from "../ime.js";
 import { KIND_LABEL, applyKind, applyDateEdit, validateForm, parentOptions } from "./taskModel.js";
 import ModalShell from "./ModalShell.jsx";
 import { predOptions, validatePreds, earliestStartFor } from "./graph.js";
+import { WAITING_ON } from "../../supabase/functions/_shared/health.js";
 
 const FIELD_H = 38;
 const field = {
@@ -232,6 +233,23 @@ export default function TaskEditor({
             </div>
           </div>
         </div>
+
+        {form.kind !== "phase" && (
+          <div style={{ marginBottom: 14 }}>
+            <label style={label} htmlFor="te-waiting">等誰</label>
+            <select id="te-waiting" value={form.waitingOn || ""} onChange={(e) => set("waitingOn", e.target.value)} style={field}>
+              <option value="">（沒有在等人）</option>
+              {WAITING_ON.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
+            </select>
+            <div style={{ fontSize: 11, color: "var(--text-subtle)", marginTop: 3 }}>
+              {form.waitingOn && form.waitingOn !== "internal"
+                ? (form.waitingOn === (form.waitingOnOrig || "") && form.waitingSince
+                  ? `從 ${form.waitingSince} 開始等；換對象會從儲存那天重新起算。`
+                  : "儲存後從今天起算等待天數；超過 5 個工作日首頁標黃、超過 10 個標紅。")
+                : "選「內部」或不選，不會算進卡住天數。"}
+            </div>
+          </div>
+        )}
 
         <div style={{ marginBottom: 14 }}>
           <label style={{ display: "flex", alignItems: "center", gap: 8, fontSize: 13, color: "var(--text)", cursor: "pointer" }}>

@@ -274,7 +274,7 @@ export default function SchedulePage({ db, projectId, region, info, tasks, glass
     const id = existing ? existing.id : crypto.randomUUID();
     const sameParent = existing && (existing.parent_id || "") === (form.parentId || "");
     const sortOrder = sameParent ? (existing.sort_order ?? 0) : nextSortOrder(items.filter((i) => i.id !== id), form.parentId);
-    const row = buildDbRow(form, { projectId, sortOrder, id });
+    const row = buildDbRow(form, { projectId, sortOrder, id, today });
     // 既有的任務／里程碑改了日期（或上次順延沒寫成功）：先算會連動哪些後續項目，讓使用者確認
     let shift = null;
     if (existing && row.kind !== "phase" && dep.status === "ready") {

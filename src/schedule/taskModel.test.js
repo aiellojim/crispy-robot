@@ -218,3 +218,16 @@ test('applyKind：新增表單切到階段會清空日期；切回任務還原�
   const exist = { ...f0, id: 'x', start: '2026-12-14', duration: 3, end: '2026-12-16' };
   assert.deepEqual(applyKind(exist, 'phase').start, '2026-12-14');
 });
+
+test('buildDbRow：「等誰」換對象或第一次存才從今天起算，沒換就保留原起算日', () => {
+  const f = { ...newForm({ today: '2026-12-07', cal: CAL }), name: 'a' };
+  const opt = { projectId: 'p', sortOrder: 1, id: 'i', today: '2026-12-11' };
+  assert.equal(buildDbRow(f, opt).waiting_on, null);
+  assert.equal(buildDbRow(f, opt).waiting_since, null);
+  const changed = buildDbRow({ ...f, waitingOn: 'hotel', waitingOnOrig: 'rd', waitingSince: '2026-12-01' }, opt);
+  assert.equal(changed.waiting_since, '2026-12-11');
+  const same = buildDbRow({ ...f, waitingOn: 'hotel', waitingOnOrig: 'hotel', waitingSince: '2026-12-01' }, opt);
+  assert.equal(same.waiting_since, '2026-12-01');
+  const tplDefault = buildDbRow({ ...f, waitingOn: 'hotel', waitingOnOrig: 'hotel', waitingSince: '' }, opt);
+  assert.equal(tplDefault.waiting_since, '2026-12-11');
+});

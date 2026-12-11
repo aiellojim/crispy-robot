@@ -4,6 +4,8 @@ import { createClient } from "@supabase/supabase-js";
 import OrganicLoader from "./OrganicLoader.jsx";
 import SchedulePage from "./schedule/SchedulePage.jsx";
 import { useIme } from "./ime.js";
+import { healthOfProject, HEALTH_STYLE } from "./health/fromProject.js";
+import { localTodayIso } from "./schedule/layout.js";
 import { BASIC_ITEMS, FAQ_TV_ITEM, FAQ_ITEMS, ACA_ITEM, TMSP_ITEM, BATCH2_ITEMS, GW_ITEM } from "../supabase/functions/_shared/checklist.js";
 import { LIGHT_TOKENS, DARK_TOKENS } from "./theme.js";
 import { GLASS_BG, GLASS_BG_HOVER, RIM, RIM_HOVER, CTA_CLASS, tint, glassTint, PANEL_SHADOW, MODAL_SHADOW } from "./glassFx.js";
@@ -1755,7 +1757,20 @@ const CalendarPage = ({ projects, allTasks, onOpenSchedule, accessToken }) => {
 
 
 // ─── HomePage ─────────────────────────────────────────────────
-const HomePage = ({ projects, onOpen, onDelete, onOpenNotif, meName }) => {
+// 健康度徽章：滑過去看原因；綠燈只顯示小圓點，不搶版面
+const HealthBadge = ({ health, compact = false }) => {
+  const st = HEALTH_STYLE[health.level];
+  const tip = health.reasons.length ? health.reasons.map(r => "・" + r.text).join("\n") : "沒有逾期、卡住或期限將到的項目";
+  if (health.level === "green" || compact)
+    return <span title={`${st.label}\n${tip}`} aria-label={st.label} style={{ display:"inline-block", width:9, height:9, borderRadius:"50%", background:st.dot, flexShrink:0 }}/>;
+  return (
+    <span title={tip} style={{ fontSize:12, color:st.dot, border:`1px solid ${st.dot}55`, background:`${st.dot}14`, borderRadius:6, padding:"2px 8px", fontWeight:500, display:"inline-flex", alignItems:"center", gap:5 }}>
+      <span style={{ width:7, height:7, borderRadius:"50%", background:st.dot }}/>{st.label}
+    </span>
+  );
+};
+
+const HomePage = ({ projects, onOpen, onDelete, onOpenNotif, meName, healthById = {} }) => {
   const [attnExpanded, setAttnExpanded] = useState(false);
   const [search,        setSearch]        = useState("");
   const [regionFilter,  setRegionFilter]  = useState("all");
@@ -2010,6 +2025,7 @@ const HomePage = ({ projects, onOpen, onDelete, onOpenNotif, meName }) => {
             const rd = proj.info.region==="其他"?(proj.info.regionOther||"其他"):proj.info.region;
             const d  = daysUntil(proj.info.launchDate);
             const isComplete = pct===100, isSoon = d!==null&&d>=0&&d<=30;
+            const health = healthById[proj.id];
             const nd = [
               { label:"第一批期限", date:proj.info.batch1Deadline },
               { label:"第二批期限", date:proj.info.batch2Deadline },
@@ -2095,11 +2111,17 @@ const HomePage = ({ projects, onOpen, onDelete, onOpenNotif, meName }) => {
                       {proj.info.hotelId && <span style={{ fontSize:12, color:C.textLight, fontFamily:"'DM Mono',monospace", background:C.bg, padding:"2px 7px", borderRadius:6 }}>#{proj.info.hotelId}</span>}
                       {rd && <span style={{ fontSize:12, background:C.accentLight, color:C.accentText, border:`1px solid ${C.accentBorder}`, borderRadius:6, padding:"2px 9px", fontWeight:400 }}>{rd}</span>}
                       {isComplete  && <span style={{ fontSize:12, background:C.greenLight, color:C.green, border:`1px solid ${C.green}33`, borderRadius:6, padding:"2px 9px", fontWeight:500 }}>✓ 完成</span>}
+                      {!isComplete && health && <HealthBadge health={health}/>}
                       {!isComplete && isSoon && <span style={{ fontSize:12, background:C.amberLight, color:C.amber, border:`1px solid ${C.amber}33`, borderRadius:6, padding:"2px 8px 2px 6px", fontWeight:500, display:"inline-flex", alignItems:"center", gap:4 }}><Ico name="rocket" size={11} color="var(--amber)"/>即將上線</span>}
                     </div>
                     {proj.info.address && <div style={{ display:"flex", alignItems:"center", gap:4, fontSize:12, color:C.textLight, marginTop:2 }}>
                       <Ico name="pin" size={12} color="var(--text-subtle)"/> {proj.info.address}
                     </div>}
+                    {!isComplete && health && health.level !== "green" && (
+                      <div style={{ fontSize:12, color:C.textMid, marginTop:4 }}>
+                        {health.reasons[0].text}{health.reasons.length > 1 ? `，另有 ${health.reasons.length - 1} 項` : ""}
+                      </div>
+                    )}
                   </div>
                   <button aria-label="移除專案" onClick={async e=>{ e.stopPropagation(); if(await askConfirm({ title:"移除專案", message:`確定要移除「${proj.info.name||"此專案"}」嗎？`, confirmLabel:"移除" })) onDelete(proj.id); }}
                     style={{ background:"none", border:`1px solid ${C.border}`, borderRadius:8, padding:"4px 9px",
@@ -5206,6 +5228,12 @@ export default function App() {
   const [notifVersion, setNotifVersion] = useState(0);
   const [projects, setProjects] = useState([]);
   const [allTasks, setAllTasks] = useState([]);
+  const [calData, setCalData] = useState({ calRows: [], nwdRows: [] });
+  // 專案健康度（紅黃綠）：規則在 supabase/functions/_shared/health.js，每日 digest 用同一份
+  const healthById = useMemo(() => {
+    const today = localTodayIso();
+    return Object.fromEntries(projects.map(p => [p.id, healthOfProject(p, { today, ...calData })]));
+  }, [projects, calData]);
   const [activeId, setActiveId] = useState(null);
   const [isNew,    setIsNew]    = useState(false);
   const [loading,  setLoading]  = useState(true);
@@ -5352,11 +5380,18 @@ export default function App() {
         (taskRows??[]).forEach(t => {
           if (!tasksByProject[t.project_id]) tasksByProject[t.project_id]=[];
           tasksByProject[t.project_id].push({ id:t.id, project_id:t.project_id, name:t.name||"", description:t.description||"", type:t.type||"deadline", deadline:t.deadline||"", period_start:t.period_start||"", period_end:t.period_end||"", url:t.url||"", is_internal:t.is_internal??true, completed:t.completed??false,
-            kind:t.kind??null, parent_id:t.parent_id??null, sort_order:t.sort_order??0, pic:t.pic||"", progress:t.progress??0, duration_wd:t.duration_wd??null, start_constraint:t.start_constraint||"auto" });
+            kind:t.kind??null, parent_id:t.parent_id??null, sort_order:t.sort_order??0, pic:t.pic||"", progress:t.progress??0, duration_wd:t.duration_wd??null, start_constraint:t.start_constraint||"auto",
+            waiting_on:t.waiting_on??null, waiting_since:t.waiting_since??null });
         });
         const projs = (rows??[]).map(r=>({ ...dbToUi(r,progMap[r.id]), tasks:tasksByProject[r.id]||[] }));
         setProjects(projs);
         setAllTasks(taskRows??[]);
+        // 健康度要用工作日曆算逾期／卡住天數；讀不到時退回只扣週末，不擋首頁載入
+        Promise.all([
+          sb.from("work_calendars").select("region,day,kind"),
+          sb.from("project_non_working_days").select("project_id,day,kind"),
+        ]).then(([a, b]) => setCalData({ calRows: a.data ?? [], nwdRows: b.data ?? [] }))
+          .catch(() => {});
         // Seed the diff baseline with what's actually in the DB right now, so the first edit in a
         // session only sends the column(s) that actually change (todo #10 fix).
         lastSavedRef.current = Object.fromEntries(projs.map(p => [p.id, uiToDb(p)]));
@@ -5706,7 +5741,7 @@ export default function App() {
         ? <ProjectDetail key={activeProject.id} project={activeProject} isNew={isNew} onUpdate={handleUpdate} onBack={()=>setView("home")} onDelete={handleDelete} allPics={allPics} session={session} profile={profile} onOpenNotif={()=>setShowNotif(true)} notifVersion={notifVersion} initialStep={openStep}/>
         : page==="calendar"
           ? <CalendarPage projects={projects} allTasks={allTasks} accessToken={session?.access_token} onOpenSchedule={(projectId) => handleOpen(projectId, 4)}/>
-          : <HomePage meName={profile?.display_name || ""} projects={projects} onNew={handleNew} onOpen={handleOpen} onDelete={handleDelete} allPics={allPics} onOpenNotif={()=>setShowNotif(true)}/>
+          : <HomePage meName={profile?.display_name || ""} projects={projects} healthById={healthById} onNew={handleNew} onOpen={handleOpen} onDelete={handleDelete} allPics={allPics} onOpenNotif={()=>setShowNotif(true)}/>
       }
     </div>
   );
