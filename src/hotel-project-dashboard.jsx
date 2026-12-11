@@ -5,6 +5,7 @@ import OrganicLoader from "./OrganicLoader.jsx";
 import SchedulePage from "./schedule/SchedulePage.jsx";
 import { useIme } from "./ime.js";
 import { healthOfProject, HEALTH_STYLE } from "./health/fromProject.js";
+import { waitingOnLabel } from "../supabase/functions/_shared/health.js";
 import { localTodayIso } from "./schedule/layout.js";
 import { BASIC_ITEMS, FAQ_TV_ITEM, FAQ_ITEMS, ACA_ITEM, TMSP_ITEM, BATCH2_ITEMS, GW_ITEM } from "../supabase/functions/_shared/checklist.js";
 import { LIGHT_TOKENS, DARK_TOKENS } from "./theme.js";
@@ -2726,7 +2727,7 @@ function linkifyProjects(html, idx) {
 // 送出鈕貼底（bottom:8），單行時剛好置中、多行時貼在最後一行旁邊——慣例見 todo.md／對話紀錄。
 const AI_INPUT_MAX_H = 128;
 
-const AiPanel = ({ projects, allTasks, userName, onClose, onOpenProject }) => {
+const AiPanel = ({ projects, allTasks, userName, onClose, onOpenProject, healthById = {}, loadedAt = null }) => {
   useEscClose(onClose);
   const [msgs,   setMsgs]   = useState([]);
   const [input,  setInput]  = useState("");
@@ -2772,7 +2773,9 @@ const AiPanel = ({ projects, allTasks, userName, onClose, onOpenProject }) => {
               ? (t.deadline ? `截止:${t.deadline}` : "")
               : [t.period_start && `開始:${t.period_start}`, t.period_end && `結束:${t.period_end}`].filter(Boolean).join(" ");
             const vis = t.is_internal ? "內部" : "客戶可見";
-            return `  任務[${t.name||"未命名"}] ${dateStr} ${vis}${t.description ? ` 說明:${t.description}` : ""}`;
+            const state = t.completed ? "已完成" : "未完成";
+            const who = [t.pic && `負責:${t.pic}`, t.waiting_on && `等:${waitingOnLabel(t.waiting_on)}${t.waiting_since ? `(自${t.waiting_since})` : ""}`].filter(Boolean).join(" ");
+            return `  任務[${t.name||"未命名"}] ${dateStr} ${state} ${vis}${who ? " "+who : ""}${t.description ? ` 說明:${t.description}` : ""}`;
           }).join("\n")
         : "  （無任務）";
 
@@ -2788,6 +2791,7 @@ const AiPanel = ({ projects, allTasks, userName, onClose, onOpenProject }) => {
       return [
         `【${p.info.name||"未命名"}】 ID:${p.info.hotelId||"-"} PIC:${p.info.pic||"-"}`,
         `  產品:${prods} 串接:${intgs} 完成度:${pct}%`,
+        healthById[p.id] ? `  健康度:${HEALTH_STYLE[healthById[p.id].level].label}${healthById[p.id].reasons.length ? "（" + healthById[p.id].reasons.map(r=>r.text).join("；") + "）" : ""}` : "",
         `  ${[launch,dl1,dl2].filter(Boolean).join(" ")}`,
         uncheckedBasic.length  ? `  基礎設定未完成(${uncheckedBasic.length}):${uncheckedBasic.join("、")}` : "  基礎設定:全部完成",
         uncheckedFaq.length    ? `  ${FAQ_LABEL}未完成(${uncheckedFaq.length}):${uncheckedFaq.join("、")}` : `  ${FAQ_LABEL}:全部完成`,
@@ -2796,7 +2800,7 @@ const AiPanel = ({ projects, allTasks, userName, onClose, onOpenProject }) => {
         `  任務列表:\n${taskSummary}`,
       ].filter(l=>l!=="").join("\n");
     }).join("\n\n");
-  }, [projects, allTasks]);
+  }, [projects, allTasks, healthById]);
 
   const linkIdx = useMemo(() => buildProjectLinkRegex(projects), [projects]);
 
@@ -2881,7 +2885,10 @@ const AiPanel = ({ projects, allTasks, userName, onClose, onOpenProject }) => {
     const identityCtx = userName
       ? `目前使用者：${userName}。使用者說「我的」「我負責的」時，指 PIC 等於「${userName}」的專案（比對不分大小寫與空白）。若沒有任何專案的 PIC 相符，直接回答找不到 PIC 為「${userName}」的專案，不要猜測。`
       : `目前使用者身份未知（尚未設定顯示名稱）。使用者提到「我的」時，請先請對方告知自己的 PIC 名稱，不要猜測。`;
-    const systemPrompt = `你是飯店專案進度儀表板的 AI 助理。請根據以下專案資料，簡短、精確地回答問題（繁體中文、300字以內）。提到專案時請完整照抄資料中的專案名稱（不要縮寫或翻譯），系統會自動把名稱變成可點擊的連結。\n\n${identityCtx}\n\n專案資料：\n${projectCtx}${personaAddon}`;
+    // 交接摘要固定三段（2026-12-11 與 Machu 討論定案），讓接手的人每次看到同樣的結構
+    const handoverRule = `使用者要「交接摘要」時，針對指定 PIC 負責的每個專案，固定分三段輸出：1.專案（名稱、上線日、完成度、健康度）2.卡住項目（逾期或在等人的項目，寫明等誰、等了多久；沒有就寫「無」）3.下一個里程碑（最近一個未完成的里程碑或批次期限與日期）。這種要求不受 300 字限制，但每段保持精簡。`;
+    const dataTime = loadedAt ? `資料載入時間：${new Date(loadedAt).toLocaleString("zh-TW", { hour12:false })}（之後別人的修改不會反映在這份資料裡）。` : "";
+    const systemPrompt = `你是飯店專案進度儀表板的 AI 助理。請根據以下專案資料，簡短、精確地回答問題（繁體中文、300字以內）。提到專案時請完整照抄資料中的專案名稱（不要縮寫或翻譯），系統會自動把名稱變成可點擊的連結。\n\n${identityCtx}\n\n${handoverRule}\n${dataTime}\n\n專案資料：\n${projectCtx}${personaAddon}`;
 
     try {
       const res = await fetch(
@@ -2934,7 +2941,9 @@ const AiPanel = ({ projects, allTasks, userName, onClose, onOpenProject }) => {
             </div>
             <div>
               <div style={{ fontSize:14, fontWeight:500, color:"var(--text)" }}>AI 助理</div>
-              <div style={{ fontSize:12, color:"var(--text-subtle)" }}>Gemini 3.5 Flash Lite</div>
+              <div style={{ fontSize:12, color:"var(--text-subtle)" }}>
+                Gemini 3.5 Flash Lite{loadedAt ? ` · 資料載入於 ${new Date(loadedAt).toLocaleTimeString("zh-TW", { hour:"2-digit", minute:"2-digit", hour12:false })}` : ""}
+              </div>
             </div>
           </div>
           <CloseButton onClick={onClose} radius={8}/>
@@ -2952,7 +2961,7 @@ const AiPanel = ({ projects, allTasks, userName, onClose, onOpenProject }) => {
                 你好！我能讀取所有專案資料，<br/>有什麼可以幫到你的嗎？
               </div>
               <div style={{ display:"flex", flexDirection:"column", gap:7, width:"100%" }}>
-                {["有哪些專案快要到期？","完成度最低的是哪個？","現在有哪些事待完成？"].map(p => (
+                {["有哪些專案亮紅燈或黃燈？原因是什麼？","哪些項目在等飯店或廠商回覆？","我負責的專案有哪些事待完成？",`整理 ${userName || "某位 PIC"} 的交接摘要`].map(p => (
                   <button key={p} onClick={()=>sendText(p)}
                     style={{ padding:"9px 14px", borderRadius:8,
                       border:"1px solid var(--border)", background:"var(--surface-raised)",
@@ -5229,6 +5238,7 @@ export default function App() {
   const [projects, setProjects] = useState([]);
   const [allTasks, setAllTasks] = useState([]);
   const [calData, setCalData] = useState({ calRows: [], nwdRows: [] });
+  const [loadedAt, setLoadedAt] = useState(null); // 首頁資料從資料庫讀進來的時間（AI 面板顯示用）
   // 專案健康度（紅黃綠）：規則在 supabase/functions/_shared/health.js，每日 digest 用同一份
   const healthById = useMemo(() => {
     const today = localTodayIso();
@@ -5386,6 +5396,7 @@ export default function App() {
         const projs = (rows??[]).map(r=>({ ...dbToUi(r,progMap[r.id]), tasks:tasksByProject[r.id]||[] }));
         setProjects(projs);
         setAllTasks(taskRows??[]);
+        setLoadedAt(Date.now());
         // 健康度要用工作日曆算逾期／卡住天數；讀不到時退回只扣週末，不擋首頁載入
         Promise.all([
           sb.from("work_calendars").select("region,day,kind"),
@@ -5704,7 +5715,7 @@ export default function App() {
       <ConfirmHost/>
 
       {/* AI Panel */}
-      {showAi && <AiPanel projects={projects} allTasks={allTasks} userName={profile?.display_name || ""} onClose={()=>setShowAi(false)}
+      {showAi && <AiPanel projects={projects} allTasks={allTasks} healthById={healthById} loadedAt={loadedAt} userName={profile?.display_name || ""} onClose={()=>setShowAi(false)}
         onOpenProject={id=>{ setShowAi(false); handleOpen(id); }}/>}
 
       {/* 全域搜尋／跳轉（Cmd/Ctrl+K） */}
