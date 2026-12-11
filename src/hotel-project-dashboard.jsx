@@ -4,6 +4,7 @@ import { createClient } from "@supabase/supabase-js";
 import OrganicLoader from "./OrganicLoader.jsx";
 import SchedulePage from "./schedule/SchedulePage.jsx";
 import { useIme } from "./ime.js";
+import { BASIC_ITEMS, FAQ_TV_ITEM, FAQ_ITEMS, ACA_ITEM, TMSP_ITEM, BATCH2_ITEMS, GW_ITEM } from "../supabase/functions/_shared/checklist.js";
 import { LIGHT_TOKENS, DARK_TOKENS } from "./theme.js";
 import { GLASS_BG, GLASS_BG_HOVER, RIM, RIM_HOVER, CTA_CLASS, tint, glassTint, PANEL_SHADOW, MODAL_SHADOW } from "./glassFx.js";
 
@@ -47,25 +48,15 @@ const PRODUCT_COLORS = {
   TMSP:"var(--prod-tmsp)", GW:"var(--prod-gw)", KMS:"var(--prod-kms)", SiteChat:"var(--prod-sitechat)", XViewer:"var(--prod-xviewer)"
 };
 
-// "TMS Pro 設定" 原本是這個陣列的第 10 項，但這個陣列整體只在 hasAva 時才會渲染/計入分母——
-// 導致純 TMSP（未選 AVA）的專案永遠看不到、也勾不到這個項目，且 canBatch1 也沒把 hasTmsp 算進去，
-// 整個第一批分頁會直接被鎖住。2026-08-17 起改成比照 ACA_ITEM 的獨立 item + 獨立 Card 模式，
-// 由 hasTmsp 單獨控制顯示（見 getFlags / canBatch1 / ProjectDetail 內的 TMS Pro Card）。
-const BASIC_ITEMS  = ["房型及機台擺放位置圖片","需申請後台權限的 email 帳號","樓層房號表及 WiFi 資訊","機台重啟（Check out）方式","是否需開啟打掃 & 勿擾功能","通話快捷鍵設定 & 分機提供","歡迎畫面背景","歡迎詞填寫","後台服務功能設定 & 送物 / 修繕項目清單"];
-const FAQ_TV_ITEM  = "電視頻道設定（若串接項目不含 IPTV 則不用填寫）";
+// checklist 項目本身（BASIC_ITEMS 等）在 supabase/functions/_shared/checklist.js，這裡只留畫面用的標籤與連結 key。
 // 顯示名稱（2026-12-09 起 FAQ 表統一在 KMS 維護，且含不靠 KMS 的後端設定項目）；DB key / 變數名稱維持 faq*
 const FAQ_LABEL    = "KMS 及後端設定";
-const FAQ_ITEMS    = ["飯店基本資訊","飯店內設施","飯店提供之服務","入住規則","備品清單",FAQ_TV_ITEM,"特別推薦美食景點"];
-const ACA_ITEM     = "轉接情境與歡迎詞設定";
 const ACA_LINK_KEY = "acaScenario";
-const TMSP_ITEM     = "TMS Pro 設定";
 const TMSP_LINK_KEY = "tmspSetup";
-const BATCH2_ITEMS     = ["機台 Showcase 設定","廣告設定","Pop-up QR code 內容設定"];
 const BATCH2_LINK_KEYS = ["showcase","ad","popupQR"];
 // 第一批／第二批的完成定義副標（2026-12-11 Jim 定案文字）。名稱本身不改，只在分頁標題下補一行說明。
 const BATCH1_SUBTITLE = "讓系統能運作的基本資料：基礎設定、KMS 及後端設定（含 ACA、TMS Pro）。全部打勾代表資料已收齊並設定進系統。";
 const BATCH2_SUBTITLE = "機台畫面上的內容：Showcase、廣告、Pop-up QR code。全部打勾代表內容已收齊並上架。";
-const GW_ITEM     = "GuestWeb 內容建置";
 const GW_LINK_KEY = "guestWeb";
 
 // AVA basic-settings 表單（Vercel 部署）— 飯店專屬填寫連結 = 這個網址 + ?p=<project.id>
