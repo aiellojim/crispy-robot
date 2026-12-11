@@ -165,6 +165,7 @@
 ### Dashboard 改進（2026-12-11，Jim 與 Machu 討論後實作，分支 `claude/dashboard-improvements-2026-12`，待 Jim 上線）
 - 還原點：`git tag before-dashboard-improvements-2026-12`。
 - 做了：健康度紅黃綠＋時程「等誰」欄位、每日 email digest（`send-digest`）、第一批／第二批副標、AI 面板範例問題／資料載入時間／交接摘要三段、套用範本自動存基準線＋附理由重存、記錄範本版本、跨專案里程碑分頁、Cmd+K 搜 Epic 編號、表單驗證規則清單（`docs/form-validation-rules.md`，只有文件）。
+- 2026-12-11 晚：Jim 覺得每日一封太多，改成**週報**。排程維持平日 08:30 呼叫（不動 cron），`send-digest` 只在「當週第一個台灣工作日」真的寄（通常週一，週一放假就順延）；內容改列 7 天內到期，有項目就寄。上線後的專案不列批次期限（PR #2）。
 - 上線順序：① 套 `supabase/migrations/20261211_dashboard_improvements.sql` → ② 合併前端（先合會因 `waiting_on` 欄位不存在而存不了時程項目）→ ③ 部署 `send-digest`（`--no-verify-jwt`）並設 `DIGEST_CRON_SECRET` → ④ Vault 建 `digest_cron_secret` 後套 `20261211b_send_digest_cron.sql` → ⑤ 先用 `?dry_run=1` 看一次內容。
 - 定義（不做功能）：escalation＝需要主管或其他部門介入才能推進，一般催件不算。
 - 不做／暫緩：飯店提醒信（客戶沒同意收）、客戶確認信連結欄位、Jira 同步提示、表單權限改造（#6）與表單欄位自動檢查。
