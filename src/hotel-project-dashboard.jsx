@@ -62,6 +62,9 @@ const TMSP_ITEM     = "TMS Pro 設定";
 const TMSP_LINK_KEY = "tmspSetup";
 const BATCH2_ITEMS     = ["機台 Showcase 設定","廣告設定","Pop-up QR code 內容設定"];
 const BATCH2_LINK_KEYS = ["showcase","ad","popupQR"];
+// 第一批／第二批的完成定義副標（2026-12-11 Jim 定案文字）。名稱本身不改，只在分頁標題下補一行說明。
+const BATCH1_SUBTITLE = "讓系統能運作的基本資料：基礎設定、KMS 及後端設定（含 ACA、TMS Pro）。全部打勾代表資料已收齊並設定進系統。";
+const BATCH2_SUBTITLE = "機台畫面上的內容：Showcase、廣告、Pop-up QR code。全部打勾代表內容已收齊並上架。";
 const GW_ITEM     = "GuestWeb 內容建置";
 const GW_LINK_KEY = "guestWeb";
 
@@ -4440,6 +4443,7 @@ const ProjectDetail = ({ project, isNew, onUpdate, onBack, onDelete, allPics, se
                     <span style={{ fontSize:12, background:C.greenLight, color:C.green, border:`1px solid ${C.green}44`, borderRadius:6, padding:"2px 10px", fontWeight:500 }}>第一批</span>
                     {info.batch1Deadline&&<span style={{ fontSize:12, color:C.textCanvas }}>期限：{info.batch1Deadline}</span>}
                   </div>
+                  <p style={{ fontSize:13, color:C.textMid, margin:"8px 0 0", lineHeight:1.6 }}>{BATCH1_SUBTITLE}</p>
                 </div>
                 {hasAva&&(
                   <Card>
@@ -4515,6 +4519,7 @@ const ProjectDetail = ({ project, isNew, onUpdate, onBack, onDelete, allPics, se
                     <span style={{ fontSize:12, background:C.purpleLight, color:C.purple, border:`1px solid ${C.purple}44`, borderRadius:6, padding:"2px 10px", fontWeight:500 }}>第二批</span>
                     {info.batch2Deadline&&<span style={{ fontSize:12, color:C.textCanvas }}>期限：{info.batch2Deadline}</span>}
                   </div>
+                  <p style={{ fontSize:13, color:C.textMid, margin:"8px 0 0", lineHeight:1.6 }}>{BATCH2_SUBTITLE}</p>
                 </div>
                 {hasAva&&BATCH2_ITEMS.map((item,idx)=>(
                   <Batch2Card key={item} title={item} isDone={!!batch2Checked[item]}
@@ -5101,7 +5106,8 @@ const CommandPalette = ({ projects, meName, onOpenProject, onGoPage, onClose }) 
       { kind:"page", id:"calendar", label:"前往 專案行事曆", hint:"頁面" },
     ].filter(a => !needle || a.label.toLowerCase().includes(needle));
     let list = projects.map(p => ({ kind:"project", id:p.id, p, mine:isMine(p),
-      hay:[p.info.name, p.info.hotelId, p.info.pic, p.info.region, ...(p.info.products||[])].filter(Boolean).join(" ").toLowerCase() }));
+      // Epic 編號（2026-12-11）：只搜專案已綁定的 Epic，不即時查 Jira
+      hay:[p.info.name, p.info.hotelId, p.info.pic, p.info.region, ...(p.info.products||[]), parseEpicId(p.info.jiraEpic)].filter(Boolean).join(" ").toLowerCase() }));
     if (needle) {
       const terms = needle.split(/\s+/).filter(Boolean);
       list = list.filter(x => terms.every(t => x.hay.includes(t)));
@@ -5147,7 +5153,7 @@ const CommandPalette = ({ projects, meName, onOpenProject, onGoPage, onClose }) 
           <Ico name="search" size={16} color="var(--text-subtle)"/>
           <input ref={inputRef} value={q} onChange={e=>{ setQ(e.target.value); setSel(0); }} onKeyDown={onKey}
             {...ime.props}
-            placeholder="搜尋飯店名稱、Hotel ID、PIC、地區、產品…" aria-label="搜尋專案"
+            placeholder="搜尋飯店名稱、Hotel ID、PIC、地區、產品、Epic 編號…" aria-label="搜尋專案"
             style={{ flex:1, minWidth:0, border:"none", outline:"none", background:"transparent", color:"var(--text)",
               fontSize:14, fontFamily:"inherit" }}/>
           <span style={{ fontSize:11, color:"var(--text-subtle)", border:"1px solid var(--border)", borderRadius:4, padding:"1px 6px", fontFamily:"'DM Mono',monospace" }}>Esc</span>
