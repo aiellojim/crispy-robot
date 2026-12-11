@@ -83,3 +83,14 @@ test("taskForHealth 與 healthOfProject：里程碑用 deadline、專案休息�
   const nwdRows = ["07", "08", "09", "10", "11"].map((d) => ({ project_id: "p1", day: `2026-12-${d}`, kind: "holiday" }));
   assert.equal(healthOfProject(proj, { today: "2026-12-11", nwdRows }).level, "green");
 });
+
+test("上線日已過的專案不看批次期限，逾期項目照算", () => {
+  const batches = { batch1: { applicable: true, done: false }, batch2: { applicable: true, done: false } };
+  const info = { launchDate: "2026-09-01", batch1Deadline: "2026-08-01", batch2Deadline: "2026-08-15" };
+  assert.equal(projectHealth({ today: "2026-12-11", info, batches }).level, "green");
+  const onLaunchDay = projectHealth({ today: "2026-12-11", info: { ...info, launchDate: "2026-12-11" }, batches });
+  assert.equal(onLaunchDay.level, "red");
+  const withOverdue = projectHealth({ today: "2026-12-11", info, batches, tasks: [t({ start: "2026-11-30", end: "2026-12-04" })] });
+  assert.equal(withOverdue.level, "yellow"); // 逾期 5 個工作日＝黃，批次期限不再把它推成紅
+  assert.ok(withOverdue.reasons.every((r) => r.code !== "batch"));
+});
