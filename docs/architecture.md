@@ -566,6 +566,13 @@ migration 檔裡，是透過 Supabase MCP／Dashboard 直接建的，本 repo �
 - **改顯示名稱**：只改 `SITECHAT_VARIANTS` 的 label（資料庫不動）。**換代碼本身**：`update projects set sitechat_variant='新代碼' where sitechat_variant='舊代碼';` 並同步改 dashboard 與表單兩處常數。
 - 既有專案的值需手動設定（或用 SQL 依飯店名稱批次補）。SiteChat 設定表單端的規格套用（頭像尺寸等）見該表單的 CLAUDE.md。
 
+## ACA 表單規格變體（2026-12-15）
+- `projects.aca_variant`（text，預設 ''＝標準）：客戶專屬的 ACA basic settings 表單規格代碼，目前只有 `mhr_fb`（MHR F&B Booking Agent）。dashboard 專案資訊的「ACA 設定」卡片第二行有「表單規格」下拉（單獨一行，緊接在 ACA 方案／線路數／處理通話那一排之後），總覽有「ACA 表單規格」一列；顯示名稱在 `ACA_VARIANTS`。做法比照上面的 SiteChat 規格變體。
+- 選了 `mhr_fb` 後 ACA basic settings 表單多三塊：**Checklist** 分頁（排在所有分頁最前面，載入後預設落地在這裡）、轉接情境分頁頂端唯讀的「Our suggested scenarios」、最後一個分頁 **Max Guests per Table**。規格分頁只看 `aca_variant`，跟 ACA 方案無關。
+- 資料存新表 `aca_variant_values`（`project_id`、`key`、`value`、`updated_at`，主鍵 `(project_id, key)`），一格一列：`chk:<outlet>:<item>`（'1'＝已勾、空字串＝未勾）、`max:<outlet>`（數字字串）。**刻意不用單一 jsonb 欄位**：五個 outlet 會在各自的瀏覽器開同一份表單，整包覆寫會讓後存檔的人蓋掉別人剛勾的項目；表單只 upsert 有變動的那幾格。別的 outlet 的異動要重新整理才看得到（沒有 realtime），但不會被蓋掉。
+- RLS 比照其他表單表：`anon: edit via link`＋`staff: full access`。Migration：`supabase/migrations/20261215_aca_variant.sql`（已 apply）。
+- **新增規格**：dashboard `ACA_VARIANTS` 加一筆、ACA 表單加同代碼的判斷（`isMhrFb()` 這類函式與 `NAV_ITEMS` 的 `variant` 欄位）；只有新增儲存欄位時才需要動資料庫。**既有專案的值需手動設定**：`update projects set aca_variant='mhr_fb' where id='…';`。
+
 ### SiteChat 規格變體 — 表單端（2026-11-03 補充）
 - 天成飯店集團（代碼 `cosmos`）的實際規格取自 eb-console Settings > Layout & Size > Individual sizes（Desktop：launcher 120／welcome 120／header 32／card 90／message 100 px；Mobile：launcher 90，其餘沿用 Desktop）。
 - SiteChat settings 表單的 `SITECHAT_VARIANT_SPECS` 存這些實際 px；預覽是縮小手機框，比照 eb-console Live Preview 縮放（頭像 ×0.7、Launcher ×0.8），有 mobile 規格時預覽標題列出現 Desktop／Mobile 切換。飯店端不顯示任何集團規格文字。

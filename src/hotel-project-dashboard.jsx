@@ -42,6 +42,13 @@ const SITECHAT_VARIANTS = [
   { value:"cosmos", label:"天成飯店集團" },
 ];
 const sitechatVariantLabel = (v) => v ? (SITECHAT_VARIANTS.find(o=>o.value===v)?.label || v) : "標準";
+// ACA 表單規格（2026-12-15）：projects.aca_variant，空字串 = 標準規格，做法比照上面的 SiteChat 規格。
+// 資料庫存代碼（mhr_fb），改顯示名稱只動這裡的 label。ACA basic settings 表單讀同一個欄位，
+// 依代碼加上該客戶專屬的分頁與說明（mhr_fb = Checklist、Our suggested scenarios、Max guests per table）。
+const ACA_VARIANTS = [
+  { value:"mhr_fb", label:"MHR F&B" },
+];
+const acaVariantLabel = (v) => v ? (ACA_VARIANTS.find(o=>o.value===v)?.label || v) : "標準";
 const COUNTRIES    = ["台灣", "日本", "新加坡", "印尼", "馬來西亞", "澳洲", "美國", "其他"];
 // PIC 欄位本身是自由輸入（見 ProjectDetail 的 <input list="pic-list">），不是固定下拉選單——
 // 這份清單只是「保底」讓還沒被指派到任何專案的人也能先出現在自動完成建議裡；
@@ -464,7 +471,7 @@ const dbToUi = (row, prog) => ({
     address: row.address ?? "", region: row.region ?? "", regionOther: row.region_other ?? "",
     products: row.products ?? [], avaUnits: row.ava_units ?? "", avaSpare: row.ava_spare ?? "", avtUnits: row.avt_units ?? "",
     installingRooms: row.installing_rooms ?? "", tmspMaxSpaces: row.tmsp_max_spaces ?? "",
-    tmspRoomCount: row.tmsp_room_count ?? "", acaLines: row.aca_lines ?? "", acaPlan: row.aca_plan ?? "", acaCallScope: row.aca_call_scope ?? "", sitechatVariant: row.sitechat_variant ?? "",
+    tmspRoomCount: row.tmsp_room_count ?? "", acaLines: row.aca_lines ?? "", acaPlan: row.aca_plan ?? "", acaCallScope: row.aca_call_scope ?? "", sitechatVariant: row.sitechat_variant ?? "", acaVariant: row.aca_variant ?? "",
     integrations: row.integrations ?? [], integrationNotes: row.integration_notes ?? {},
     launchDate: row.launch_date ?? "", batch1Deadline: row.batch1_deadline ?? "",
     batch2Deadline: row.batch2_deadline ?? "", notes: row.notes ?? "",
@@ -492,7 +499,7 @@ const uiToDb = (p) => ({
     address: p.info.address, region: p.info.region, region_other: p.info.regionOther,
     products: p.info.products, ava_units: p.info.avaUnits, ava_spare: p.info.avaSpare, avt_units: p.info.avtUnits,
     installing_rooms: p.info.installingRooms, tmsp_max_spaces: p.info.tmspMaxSpaces,
-    tmsp_room_count: p.info.tmspRoomCount, aca_lines: p.info.acaLines, aca_plan: p.info.acaPlan, aca_call_scope: p.info.acaCallScope, sitechat_variant: p.info.sitechatVariant,
+    tmsp_room_count: p.info.tmspRoomCount, aca_lines: p.info.acaLines, aca_plan: p.info.acaPlan, aca_call_scope: p.info.acaCallScope, sitechat_variant: p.info.sitechatVariant, aca_variant: p.info.acaVariant,
     integrations: p.info.integrations, integration_notes: p.info.integrationNotes,
     launch_date: p.info.launchDate || null, batch1_deadline: p.info.batch1Deadline || null,
     batch2_deadline: p.info.batch2Deadline || null, notes: p.info.notes,
@@ -522,7 +529,7 @@ const newProject = () => {
   createdAt: new Date().toISOString(),
   info: {
     name:"", hotelId:"", address:"", region:"", regionOther:"",
-    products:[], avaUnits:"", avaSpare:"", avtUnits:"", installingRooms:"", tmspMaxSpaces:"", tmspRoomCount:"", acaLines:"", acaPlan:"", acaCallScope:"", sitechatVariant:"", integrations:[], integrationNotes:{},
+    products:[], avaUnits:"", avaSpare:"", avtUnits:"", installingRooms:"", tmspMaxSpaces:"", tmspRoomCount:"", acaLines:"", acaPlan:"", acaCallScope:"", sitechatVariant:"", acaVariant:"", integrations:[], integrationNotes:{},
     launchDate:"", batch1Deadline:"", batch2Deadline:"", notes:"", pic:"", jiraEpic:"",
   },
   basicChecked:{}, basicNotes:{}, faqChecked:{}, faqNotes:{},
@@ -4356,6 +4363,24 @@ const ProjectDetail = ({ project, isNew, onUpdate, onBack, onDelete, allPics, se
                       </select>
                     </FField>
                   </div>
+                  {/* 表單規格（2026-12-15）：ACA 設定的第二行，佔單行——下拉佔左半、說明放右半同一行（比照 SiteChat 規格）。
+                      空白 = 標準。選了規格後，ACA basic settings 表單會多出該客戶專屬的分頁與說明。 */}
+                  <div style={{ marginTop:16 }}>
+                    <FField label="表單規格">
+                      <div style={{ display:"flex", alignItems:"center", gap:16 }}>
+                        <select value={info.acaVariant||""} onChange={e=>setInfo(p=>({ ...p, acaVariant:e.target.value }))}
+                          style={{ ...baseInput, flex:"0 0 calc(50% - 8px)", width:"calc(50% - 8px)", cursor:"pointer", appearance:"none", paddingRight:28,
+                            backgroundImage:`url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='11' height='11' viewBox='0 0 12 12'%3E%3Cpath fill='%236B6B6B' d='M6 8L1 3h10z'/%3E%3C/svg%3E")`,
+                            backgroundRepeat:"no-repeat", backgroundPosition:"right 8px center" }}
+                          onFocus={e=>(e.target.style.borderColor="var(--accent)")}
+                          onBlur={e=>(e.target.style.borderColor="var(--border)")}>
+                          <option value="">標準</option>
+                          {ACA_VARIANTS.map(o=><option key={o.value} value={o.value}>{o.label}</option>)}
+                        </select>
+                        <div style={{ flex:1, minWidth:0, fontSize:12, lineHeight:"17px", color:"var(--text-subtle)" }}>反映在 ACA basic settings 表單（客戶專屬的分頁與說明）。</div>
+                      </div>
+                    </FField>
+                  </div>
                 </div>
               )}
               {/* SiteChat → 規格變體（集團專屬規格，例如天成 cosmos 的頭像尺寸）。空白 = 標準。 */}
@@ -4695,6 +4720,7 @@ const ProjectDetail = ({ project, isNew, onUpdate, onBack, onDelete, allPics, se
                     info.products.includes("AVA")&&["AVA 裝機 / 備品 / 房間數",`${info.avaUnits||"—"} 台 / ${info.avaSpare||"—"} 台 / ${info.installingRooms||"—"} 房`],
                     info.products.includes("AVT")&&["AVT 裝機台數",`${info.avtUnits||"—"} 台`],
                     info.products.includes("ACA")&&["ACA 方案 / 線路數 / 處理通話",`${info.acaPlan||"—"} / ${info.acaLines?info.acaLines+" 線":"—"} / ${acaCallScopeLabel(info.acaCallScope)||"—"}`],
+                    info.products.includes("ACA")&&["ACA 表單規格",acaVariantLabel(info.acaVariant)],
                     info.products.includes("TMSP")&&["TMSP 房間數 / 最大空間數",`${info.tmspRoomCount||"—"} 房 / ${info.tmspMaxSpaces||"—"} 間`],
                     info.products.includes("SiteChat")&&["SiteChat 規格",sitechatVariantLabel(info.sitechatVariant)],
                   ].filter(Boolean).map(([k,v])=>(
