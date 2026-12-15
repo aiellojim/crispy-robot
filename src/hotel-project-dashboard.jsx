@@ -4300,7 +4300,7 @@ const ProjectDetail = ({ project, isNew, onUpdate, onBack, onDelete, allPics, se
               </div>
               {/* AVA only → blue box */}
               {info.products.includes("AVA")&&!info.products.includes("AVT")&&(
-                <div style={{ background:C.accentLight, border:`1px solid ${C.accentBorder}`, borderRadius:12, padding:16 }}>
+                <div style={{ background:C.accentLight, border:`1px solid ${C.accentBorder}`, borderRadius:12, padding:"16px 16px 0" }}>
                   <div style={{ fontSize:11, color:C.accentText, letterSpacing:1.5, textTransform:"uppercase", marginBottom:12, fontWeight:500 }}>AVA 機台數量</div>
                   <div style={{ display:"grid", gridTemplateColumns:"1fr 1fr 1fr", gap:16 }}>
                     <FInput label="裝機數量" value={info.avaUnits} onChange={v=>setInfo(p=>({ ...p, avaUnits:v }))} placeholder="例：50" type="number"/>
@@ -4311,11 +4311,11 @@ const ProjectDetail = ({ project, isNew, onUpdate, onBack, onDelete, allPics, se
               )}
               {/* AVT（含 AVA+AVT）→ orange box */}
               {info.products.includes("AVT")&&(
-                <div style={{ background:C.accentLight, border:`1px solid ${C.accentBorder}`, borderRadius:12, padding:16 }}>
+                <div style={{ background:C.accentLight, border:`1px solid ${C.accentBorder}`, borderRadius:12, padding:"16px 16px 0" }}>
                   {info.products.includes("AVA")&&(
                     <>
                       <div style={{ fontSize:11, color:C.accentText, letterSpacing:1.5, textTransform:"uppercase", marginBottom:12, fontWeight:500 }}>AVA 機台數量</div>
-                      <div style={{ display:"grid", gridTemplateColumns:"1fr 1fr 1fr", gap:16, marginBottom:16 }}>
+                      <div style={{ display:"grid", gridTemplateColumns:"1fr 1fr 1fr", gap:16 }}>
                         <FInput label="裝機數量" value={info.avaUnits} onChange={v=>setInfo(p=>({ ...p, avaUnits:v }))} placeholder="例：50" type="number"/>
                         <FInput label="備品機台數量" value={info.avaSpare} onChange={v=>setInfo(p=>({ ...p, avaSpare:v }))} placeholder="例：5" type="number"/>
                         <FInput label="裝機房間數" value={info.installingRooms} onChange={v=>setInfo(p=>({ ...p, installingRooms:v }))} placeholder="例：50" type="number"/>
@@ -4332,7 +4332,7 @@ const ProjectDetail = ({ project, isNew, onUpdate, onBack, onDelete, allPics, se
               {/* ACA → same style box. 方案是單選 pill，直接沿用購置產品/串接功能已經在用的 Chip
                   元件，只是 onClick 改成直接指定值（不是 toggleArr 的多選邏輯）。 */}
               {info.products.includes("ACA")&&(
-                <div style={{ background:C.accentLight, border:`1px solid ${C.accentBorder}`, borderRadius:12, padding:16, marginTop: (info.products.includes("AVA")||info.products.includes("AVT")) ? 16 : 0 }}>
+                <div style={{ background:C.accentLight, border:`1px solid ${C.accentBorder}`, borderRadius:12, padding:"16px 16px 0", marginTop: (info.products.includes("AVA")||info.products.includes("AVT")) ? 16 : 0 }}>
                   <div style={{ fontSize:11, color:C.accentText, letterSpacing:1.5, textTransform:"uppercase", marginBottom:12, fontWeight:500 }}>ACA 設定</div>
                   {/* 欄序：ACA 方案 → 線路數 → 處理通話，每欄都是一個 FField（跟 AVA／TMSP 的 FInput 同一個外框）。
                       方案欄寬度 = 三顆 pill 單行排開所需的 max-content（pill 容器 nowrap、Chip 不收縮，
@@ -4365,7 +4365,7 @@ const ProjectDetail = ({ project, isNew, onUpdate, onBack, onDelete, allPics, se
                   </div>
                   {/* 表單規格（2026-12-15）：ACA 設定的第二行，佔單行——下拉佔左半、說明放右半同一行（比照 SiteChat 規格）。
                       空白 = 標準。選了規格後，ACA basic settings 表單會多出該客戶專屬的分頁與說明。 */}
-                  <div style={{ marginTop:16 }}>
+                  <>
                     <FField label="表單規格">
                       <div style={{ display:"flex", alignItems:"center", gap:16 }}>
                         <select value={info.acaVariant||""} onChange={e=>setInfo(p=>({ ...p, acaVariant:e.target.value }))}
@@ -4380,12 +4380,12 @@ const ProjectDetail = ({ project, isNew, onUpdate, onBack, onDelete, allPics, se
                         <div style={{ flex:1, minWidth:0, fontSize:12, lineHeight:"17px", color:"var(--text-subtle)" }}>反映在 ACA basic settings 表單（客戶專屬的分頁與說明）。</div>
                       </div>
                     </FField>
-                  </div>
+                  </>
                 </div>
               )}
               {/* SiteChat → 規格變體（集團專屬規格，例如天成 cosmos 的頭像尺寸）。空白 = 標準。 */}
               {info.products.includes("SiteChat")&&(
-                <div style={{ background:C.accentLight, border:`1px solid ${C.accentBorder}`, borderRadius:12, padding:16, marginTop: (info.products.includes("AVA")||info.products.includes("AVT")||info.products.includes("ACA")) ? 16 : 0 }}>
+                <div style={{ background:C.accentLight, border:`1px solid ${C.accentBorder}`, borderRadius:12, padding:"16px 16px 0", marginTop: (info.products.includes("AVA")||info.products.includes("AVT")||info.products.includes("ACA")) ? 16 : 0 }}>
                   <div style={{ fontSize:11, color:C.accentText, letterSpacing:1.5, textTransform:"uppercase", marginBottom:12, fontWeight:500 }}>SiteChat 設定</div>
                   {/* 下拉佔左半、說明文字放右半同一行（垂直置中）：這樣說明文字不擠在半欄下方，卡片高度也
                       跟其他區塊一致（說明最多折兩行 ≈ 34px，不會超過下拉本身的高度）。表單只調整預覽尺寸，
@@ -4408,7 +4408,7 @@ const ProjectDetail = ({ project, isNew, onUpdate, onBack, onDelete, allPics, se
               )}
               {/* TMSP → blue box, same style as AVA/AVT/ACA */}
               {info.products.includes("TMSP")&&(
-                <div style={{ background:C.accentLight, border:`1px solid ${C.accentBorder}`, borderRadius:12, padding:16, marginTop: (info.products.includes("AVA")||info.products.includes("AVT")||info.products.includes("ACA")) ? 16 : 0 }}>
+                <div style={{ background:C.accentLight, border:`1px solid ${C.accentBorder}`, borderRadius:12, padding:"16px 16px 0", marginTop: (info.products.includes("AVA")||info.products.includes("AVT")||info.products.includes("ACA")) ? 16 : 0 }}>
                   <div style={{ fontSize:11, color:C.accentText, letterSpacing:1.5, textTransform:"uppercase", marginBottom:12, fontWeight:500 }}>TMSP 空間數量</div>
                   {/* TMSP 房間數 is independent from AVA's installingRooms and from tmspMaxSpaces
                       (license/space cap) - see docs/todo.md room-count design discussion. Software
