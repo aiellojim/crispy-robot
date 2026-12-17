@@ -19,7 +19,7 @@ import numpy as np
 
 W, H = 1600, 1000          # viewBox
 CELL = 5                   # marching squares 格距（px）
-LEVEL_STEP = 0.034         # 等高線間距（相對於最高點 = 1）
+LEVEL_STEP = 0.028         # 等高線間距（相對於最高點 = 1）
 BASE = 0.10                # 低於這個高度不畫線（山丘外圍的平地 = 留白）
 HILLS = 11                 # 山丘數
 MIN_LEN = 60               # 比這短的小圈整條拿掉
@@ -52,7 +52,7 @@ def hills(n, seed):
     placed = 0
     while placed < n:
         cx, cy = r.uniform(-0.08, 1.08) * W, r.uniform(-0.08, 1.08) * H
-        if ((cx - W * 0.5) / (W * 0.30)) ** 2 + ((cy - H * 0.52) / (H * 0.34)) ** 2 < 1:
+        if ((cx - W * 0.5) / (W * 0.38)) ** 2 + ((cy - H * 0.52) / (H * 0.44)) ** 2 < 1:
             continue
         sx = r.uniform(80, 210)
         sy = sx * r.uniform(0.6, 1.4)

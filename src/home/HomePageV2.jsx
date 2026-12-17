@@ -2,14 +2,14 @@
 //   上：精簡 KPI 列（可點，跟舊版一樣切換篩選）
 //   中左：需要處理（紅黃燈＋卡在等誰＋7 天內到期，依急迫度；我的／全部）＋接下來 4 週上線（同一張卡）
 //   中右：地區分布，地球自己一張卡（程式版，lazy；手機、減少動態效果、沒有 WebGL 時只留地區清單）
-//   下：專案表格（表頭可排序、可篩選），可切回卡片（卡片沿用舊版 ProjectCard，外觀與點擊路徑不變）
+//   下：專案列表，預設卡片（沿用舊版 ProjectCard，外觀與點擊路徑不變），可切成表格（表頭可排序、可篩選）
 // 這個檔案不 import hotel-project-dashboard.jsx（避免循環），共用的元件與常數由 kit prop 傳進來。
 import { useState, useMemo, useEffect, lazy, Suspense, Fragment } from "react";
 import { kpis, needsList, upcomingLaunches, regionSummary, sortProjects, regionOf, isMineBy, isOverdueOn, isSoonOn } from "./homeData.js";
 import { COUNTRY_COORDS } from "./countryCoords.js";
 
 const ProjectGlobe = lazy(() => import("./ProjectGlobe.jsx"));
-const GLOBE_H = 320;
+const GLOBE_H = 340; // 地區分布卡裡地球區的最低高度；卡片變高時地球區跟著撐滿，不留上下空白
 
 // 目前是深色還是淺色：html[data-theme] 一改（ThemeToggle）或系統主題一變就重新判斷。
 // 之前直接在 render 時呼叫 isDarkTheme()，但 data-theme 是在 App 的 useEffect 才寫上去，首頁不會因此重畫，
@@ -112,7 +112,7 @@ export default function HomePageV2({ projects, healthById = {}, meName, onOpen, 
   const [picFilter, setPicFilter] = useState("all");
   const [kpiFilter, setKpiFilter] = useState(null); // "overdue" | "soon" | "done" | null
   const [sort, setSort] = useState("created:-1");
-  const [view, setView] = usePref("hotel-dash-home-view", "table");
+  const [view, setView] = usePref("hotel-dash-home-view-v2", "cards"); // 預設卡片（Jim 12-17：跟舊版過渡順一點）；換 key 讓之前存的「表格」不會蓋掉新預設
   const [needScope, setNeedScope] = useState(null);
   const [needExpanded, setNeedExpanded] = useState(false);
 
@@ -294,9 +294,9 @@ export default function HomePageV2({ projects, healthById = {}, meName, onOpen, 
               <button onClick={() => setRegionFilter("all")} style={{ marginLeft: "auto", fontSize: 12, color: "var(--accent-text)", background: "none", border: "none", cursor: "pointer", fontFamily: "inherit", padding: 0 }}>清除地區篩選</button>
             )}
           </div>
-          <div style={{ flex: 1, display: "flex", flexDirection: "column", justifyContent: "center", minHeight: showGlobe ? GLOBE_H : 0 }}>
+          <div style={{ flex: 1, display: "flex", flexDirection: "column", minHeight: showGlobe ? GLOBE_H : 0, margin: showGlobe ? "0 -16px" : 0 }}>
             {showGlobe ? (
-              <Suspense fallback={<div style={{ height: GLOBE_H }}/>}>
+              <Suspense fallback={<div style={{ flex: 1, minHeight: GLOBE_H }}/>}>
                 <ProjectGlobe regions={regions} dark={dark} height={GLOBE_H} onRegion={(r) => setRegionFilter((cur) => (cur === r ? "all" : r))}/>
               </Suspense>
             ) : null}

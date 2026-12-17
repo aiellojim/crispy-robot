@@ -29,6 +29,9 @@ const glowTex = (hex) => canvasTexture(256, 256, (g) => {
   g.fillStyle = gr; g.fillRect(0, 0, 256, 256);
 });
 // 地區標籤：字縮小（Jim 12-17：原本太大、擠在一起），文字從標記右側開始；顏色跟主題走，換主題時重畫貼圖。
+// 光暈半徑與鏡頭取景：預設距離讓整個光暈（含外緣淡出）都在畫面裡，地球不會被方框切到（Jim 12-17）。
+const HALO_R = 1.38;
+const FIT_R = HALO_R + 0.04;
 const LABEL_H = 0.075; // 世界座標高度；地球半徑 1、預設鏡頭距離下約 12px 字
 const THEME = {
   light: { base: "#F1EFEC", land: "#B3ADA4", text: "#3A3A3A", outline: "rgba(255,255,255,0.9)" },
@@ -92,7 +95,8 @@ export default function ProjectGlobe({ regions, dark, onRegion, height = 220 }) 
     scene.add(cam);
 
     const ctl = new OrbitControls(cam, renderer.domElement);
-    ctl.enablePan = false; ctl.enableZoom = true; ctl.minDistance = 2.2; ctl.maxDistance = 4.2;
+    ctl.enablePan = false; ctl.enableZoom = true; ctl.minDistance = 2.2; ctl.maxDistance = 6;
+    let fitLen = null; // 使用者自己縮放過（距離和上次取景不同）就不再自動取景
     ctl.enableDamping = true; ctl.dampingFactor = 0.08;
     const reduced = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
     ctl.autoRotate = !reduced; ctl.autoRotateSpeed = 0.5;
@@ -121,7 +125,7 @@ export default function ProjectGlobe({ regions, dark, onRegion, height = 220 }) 
     const landMat = track(new THREE.PointsMaterial({ size: 0.017, map: dmap, alphaTest: 0.5, color: pal0.land }));
     scene.add(new THREE.Points(dg, landMat));
     const halo = new THREE.Sprite(track(new THREE.SpriteMaterial({ map: track(glowTex("#E8621A")), transparent: true, depthWrite: false })));
-    halo.scale.set(2.9, 2.9, 1);
+    halo.scale.set(HALO_R * 2, HALO_R * 2, 1);
     scene.add(halo);
 
     const hits = [], rings = [], labels = [];
@@ -166,6 +170,12 @@ export default function ProjectGlobe({ regions, dark, onRegion, height = 220 }) 
       renderer.domElement.style.width = w + "px";
       renderer.domElement.style.height = h + "px";
       cam.aspect = w / h; cam.updateProjectionMatrix();
+      if (fitLen === null || Math.abs(cam.position.length() - fitLen) < 0.02) {
+        const half = (cam.fov * Math.PI) / 360;
+        const halfH = Math.min(half, Math.atan(Math.tan(half) * cam.aspect));
+        fitLen = FIT_R / Math.sin(halfH);
+        cam.position.setLength(fitLen);
+      }
     };
     size();
     const ro = window.ResizeObserver ? new ResizeObserver(size) : null;
@@ -239,5 +249,5 @@ export default function ProjectGlobe({ regions, dark, onRegion, height = 220 }) 
     };
   }, [regions, height]);
 
-  return <div ref={boxRef} style={{ width: "100%", height, position: "relative" }} aria-label="專案地區分布地球，點標記可篩選該地區"/>;
+  return <div ref={boxRef} style={{ width: "100%", flex: 1, minHeight: height, position: "relative" }} aria-label="專案地區分布地球，點標記可篩選該地區"/>;
 }
