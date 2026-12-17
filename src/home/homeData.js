@@ -60,8 +60,8 @@ export function kpis(projects, { today, pctOf }) {
 
 /**
  * 「需要處理」清單：健康度紅／黃燈的原因（卡住的附「等誰」），加上 7 天內到期的期限與任務、14 天內上線。
- * 排序：紅 → 黃 → 依天數近到遠。已完成（100%）的專案只保留健康度原因以外不列。
- * @returns {{projId,name,level:'red'|'yellow'|'due',text,who?:string,days?:number,date?:string,pic:string}[]}
+ * 排序：紅 → 黃 → 依天數近到遠；每個專案只留最急的一列（more = 其餘項數）。已完成（100%）的專案不列。
+ * @returns {{projId,name,level:'red'|'yellow'|'due',text,who?:string,days?:number,date?:string,pic:string,more:number}[]}
  */
 export function needsList(projects, { today, pctOf, healthById = {}, waitingLabel = (v) => v }) {
   const items = [];
@@ -106,7 +106,16 @@ export function needsList(projects, { today, pctOf, healthById = {}, waitingLabe
     }
   }
   const rank = (it) => (it.level === "red" ? 0 : it.level === "yellow" ? 1 : 2);
-  return items.sort((a, b) => rank(a) - rank(b) || (a.days ?? 99) - (b.days ?? 99) || a.name.localeCompare(b.name));
+  items.sort((a, b) => rank(a) - rank(b) || (a.days ?? 99) - (b.days ?? 99) || a.name.localeCompare(b.name));
+  // 同一個專案只留最急的一列，其餘算成「另有 n 項」；有卡住等人的，「等誰」一律帶上。
+  const byProj = new Map();
+  for (const it of items) {
+    const head = byProj.get(it.projId);
+    if (!head) { byProj.set(it.projId, { ...it, more: 0 }); continue; }
+    head.more += 1;
+    if (!head.who && it.who) head.who = it.who;
+  }
+  return [...byProj.values()];
 }
 
 /** 接下來 N 天（含今天）要上線的專案，依日期排序。 */

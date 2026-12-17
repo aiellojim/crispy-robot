@@ -205,7 +205,7 @@ export default function HomePageV2({ projects, healthById = {}, meName, onOpen, 
           <div style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 8 }}>
             <Ico name={needs.length ? "warning" : "check"} size={15} color={needs.length ? "var(--amber)" : "var(--green)"}/>
             <span style={{ fontSize: 14, fontWeight: 500, color: "var(--text)" }}>需要處理</span>
-            <span style={{ fontSize: 12, color: "var(--text-subtle)" }}>{needs.length} 項</span>
+            <span style={{ fontSize: 12, color: "var(--text-subtle)" }}>{needs.length} 個專案</span>
             {hasMine && <span style={{ marginLeft: "auto" }}><Seg value={scope} onChange={setNeedScope} options={[{ value: "mine", label: "我的" }, { value: "all", label: "全部" }]}/></span>}
           </div>
           {needs.length === 0 ? (
@@ -220,7 +220,7 @@ export default function HomePageV2({ projects, healthById = {}, meName, onOpen, 
                       border: "none", background: "transparent", cursor: "pointer", fontFamily: "inherit", minWidth: 0 }}>
                     <span style={{ fontSize: 12, fontWeight: 500, color: c.fg, background: c.bg, borderRadius: 4, padding: "1px 8px", minWidth: 54, textAlign: "center", flexShrink: 0 }}>{c.text}</span>
                     <span style={{ fontSize: 13, fontWeight: 500, color: "var(--text)", flexShrink: 0, maxWidth: "38%", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{it.name}</span>
-                    <span style={{ fontSize: 13, color: "var(--text-mid)", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", minWidth: 0, flex: 1 }}>{it.text}</span>
+                    <span style={{ fontSize: 13, color: "var(--text-mid)", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", minWidth: 0, flex: 1 }}>{it.text}{it.more ? `，另有 ${it.more} 項` : ""}</span>
                     {it.who && <span style={{ fontSize: 11, color: "var(--text-mid)", border: "1px solid var(--border-mid)", borderRadius: 10, padding: "1px 8px", flexShrink: 0 }}>等{it.who}</span>}
                     {scope === "all" && it.pic && <span className="hv2-hide-sm" style={{ fontSize: 11, color: "var(--text-subtle)", flexShrink: 0 }}>{it.pic}</span>}
                   </button>
@@ -248,7 +248,7 @@ export default function HomePageV2({ projects, healthById = {}, meName, onOpen, 
             {[0, 7, 14, 21, 28].map((d) => (
               <Fragment key={d}>
                 <div style={{ position: "absolute", left: `${(d / 28) * 100}%`, top: 8, width: 1, height: 10, background: "var(--border-mid)" }}/>
-                <div style={{ position: "absolute", left: `${(d / 28) * 100}%`, top: 18, transform: "translateX(-50%)", fontSize: 10, color: "var(--text-subtle)", fontFamily: "'DM Mono',monospace" }}>{d === 0 ? "今天" : `+${d / 7}週`}</div>
+                <div style={{ position: "absolute", left: `${(d / 28) * 100}%`, top: 18, transform: `translateX(${d === 0 ? "0" : d === 28 ? "-100%" : "-50%"})`, whiteSpace: "nowrap", fontSize: 10, color: "var(--text-subtle)", fontFamily: "'DM Mono',monospace" }}>{d === 0 ? "今天" : `+${d / 7}週`}</div>
               </Fragment>
             ))}
             {upcoming.map((u) => (

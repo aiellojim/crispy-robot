@@ -55,6 +55,13 @@ function Preview() {
   useEffect(() => { document.documentElement.setAttribute("data-theme", theme); }, [theme]);
   const healthById = useMemo(() => Object.fromEntries(PROJECTS.map((p) => [p.id, healthOfProject(p, { today })])), []);
   const open = (id) => alert(`點到了：${PROJECTS.find((p) => p.id === id)?.info.name}（正式版會開專案頁）`);
+  const globeState = (() => {
+    const why = [];
+    if (!window.matchMedia("(min-width: 761px)").matches) why.push("視窗太窄");
+    if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) why.push("減少動態效果");
+    try { const c = document.createElement("canvas"); if (!(c.getContext("webgl2") || c.getContext("webgl"))) why.push("沒有 WebGL"); } catch { why.push("沒有 WebGL"); }
+    return why.length ? `不載入（${why.join("、")}）` : "載入";
+  })();
   const btn = { border: "1px solid var(--border)", background: "var(--surface)", color: "var(--text)", borderRadius: 8, padding: "6px 10px", fontFamily: "inherit", fontSize: 12, cursor: "pointer" };
   return (
     <div>
@@ -65,6 +72,7 @@ function Preview() {
         <span style={{ marginLeft: "auto", display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
           <UiVersionToggle ui={ui} setUi={setUi}/>
           <button style={btn} onClick={() => setTheme((t) => (t === "light" ? "dark" : "light"))}>{theme === "light" ? "切深色" : "切淺色"}</button>
+          <span title="地球只在桌機寬度、沒開減少動態效果、瀏覽器支援 WebGL 時載入">地球：{globeState}</span>
           <button style={btn} onClick={() => setMe((m) => (m ? "" : "Jim"))}>{me ? "登入者：Jim" : "登入者：無專案"}</button>
         </span>
       </div>

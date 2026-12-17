@@ -44,9 +44,9 @@ test("needsList orders red, yellow, then due by days, and fills who", () => {
     y: { level: "yellow", reasons: [{ level: "yellow", code: "batch", text: "第一批 3 天後到期" }], stuck: [] },
   };
   const out = needsList(list, { today, pctOf, healthById, waitingLabel: (v) => (v === "client" ? "客戶" : v) });
-  assert.deepEqual(out.map((i) => [i.projId, i.level]), [["r", "red"], ["y", "yellow"], ["y", "due"], ["due", "due"]]);
+  assert.deepEqual(out.map((i) => [i.projId, i.level, i.more]), [["r", "red", 0], ["y", "yellow", 1], ["due", "due", 0]]);
   assert.equal(out[0].who, "客戶");
-  assert.equal(out[3].days, 10);
+  assert.equal(out[2].days, 10);
 });
 
 test("needsList skips completed projects", () => {
