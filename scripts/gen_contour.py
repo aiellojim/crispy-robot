@@ -1,6 +1,6 @@
 """新版背景：品牌橘細線等高線（2026-12-17，Jim 定案「細線等高線、品牌橘、比示意圖密、要適當留白」）。
 
-第二版（Jim 看過 preview：線不要突然斷掉，留白留在完整等高線外圍）：
+第二版（Jim 看過 preview：線不要突然斷掉，留白留在完整等高線外圍）；第三版加地形扭曲和小山頭，輪廓更有機、線條平滑：
   1. 地形 h = 一群「山丘」（高斯起伏，只往上長），山丘之間是平地。山丘中心避開畫面中央的卡片區。
   2. 只畫 h 高於 BASE 的等高線 → 每條線都是繞著山丘的完整線（碰到畫面邊緣才會被裁切），
      平地沒有線，就是留白。不再用遮罩把線段切掉，也不分段淡出，所以不會有斷在半路的線。
@@ -21,7 +21,9 @@ W, H = 1600, 1000          # viewBox
 CELL = 5                   # marching squares 格距（px）
 LEVEL_STEP = 0.028         # 等高線間距（相對於最高點 = 1）
 BASE = 0.10                # 低於這個高度不畫線（山丘外圍的平地 = 留白）
-HILLS = 11                 # 山丘數
+HILLS = 15                 # 山丘數
+WARP = 95                  # 地形扭曲幅度（px）：越大輪廓越不規則、越有機
+SMOOTH = 2                 # Chaikin 平滑次數：去掉格點造成的鋸齒
 MIN_LEN = 60               # 比這短的小圈整條拿掉
 OPACITY = {"light": 0.32, "dark": 0.28}
 COLOR = "#E8621A"          # = theme.js --accent
@@ -45,6 +47,11 @@ def waves(n, kmin, kmax, seed):
     return f
 
 
+# 地形扭曲（domain warp）：山丘在扭曲過的座標上計算，輪廓從橢圓變成不規則的有機形狀（Jim 12-17：左邊太像同心橢圓）
+XW = X + WARP * (0.5 * waves(4, 0.006, 0.011, SEED + 11) + 0.5 * waves(5, 0.013, 0.022, SEED + 12))
+YW = Y + WARP * (0.5 * waves(4, 0.006, 0.011, SEED + 13) + 0.5 * waves(5, 0.013, 0.022, SEED + 14))
+
+
 def hills(n, seed):
     """山丘中心避開中央卡片區（橢圓內的候選點丟掉重抽）。"""
     r = np.random.default_rng(seed)
@@ -54,13 +61,21 @@ def hills(n, seed):
         cx, cy = r.uniform(-0.08, 1.08) * W, r.uniform(-0.08, 1.08) * H
         if ((cx - W * 0.5) / (W * 0.38)) ** 2 + ((cy - H * 0.52) / (H * 0.44)) ** 2 < 1:
             continue
-        sx = r.uniform(80, 210)
+        sx = r.uniform(60, 190)
         sy = sx * r.uniform(0.6, 1.4)
         th = r.uniform(0, np.pi)
-        dx, dy = X - cx, Y - cy
+        dx, dy = XW - cx, YW - cy
         u = dx * np.cos(th) + dy * np.sin(th)
         v = -dx * np.sin(th) + dy * np.cos(th)
         f *= 1 - r.uniform(0.75, 0.98) * np.exp(-(u * u) / (2 * sx * sx) - (v * v) / (2 * sy * sy))
+        # 每座山旁邊再長 1–3 個小山頭，輪廓變成有分岔的不規則形狀，不再是單一橢圓
+        for _ in range(r.integers(1, 4)):
+            ang = r.uniform(0, 2 * np.pi)
+            dist = r.uniform(0.7, 1.3) * sx
+            ccx, ccy = cx + np.cos(ang) * dist, cy + np.sin(ang) * dist
+            cs = sx * r.uniform(0.35, 0.65)
+            ddx, ddy = XW - ccx, YW - ccy
+            f *= 1 - r.uniform(0.45, 0.8) * np.exp(-(ddx * ddx + ddy * ddy) / (2 * cs * cs * r.uniform(0.7, 1.4)))
         placed += 1
     return 1 - f
 
@@ -138,10 +153,51 @@ def chain(segs):
     return lines
 
 
+def chaikin(pts, n):
+    closed = len(pts) > 3 and abs(pts[0][0] - pts[-1][0]) < 1e-6 and abs(pts[0][1] - pts[-1][1]) < 1e-6
+    for _ in range(n):
+        out = [] if closed else [pts[0]]
+        for (x1, y1), (x2, y2) in zip(pts, pts[1:]):
+            out.append((0.75 * x1 + 0.25 * x2, 0.75 * y1 + 0.25 * y2))
+            out.append((0.25 * x1 + 0.75 * x2, 0.25 * y1 + 0.75 * y2))
+        if closed:
+            out.append(out[0])
+        else:
+            out.append(pts[-1])
+        pts = out
+    return pts
+
+
+def rdp(pts, eps):
+    """Ramer–Douglas–Peucker：平滑後點太多，拿掉幾乎在直線上的點，控制檔案大小。"""
+    if len(pts) < 3:
+        return pts
+    a = np.array(pts)
+    keep = np.zeros(len(a), bool)
+    keep[0] = keep[-1] = True
+    stack = [(0, len(a) - 1)]
+    while stack:
+        i, j = stack.pop()
+        if j <= i + 1:
+            continue
+        p, q = a[i], a[j]
+        d = q - p
+        nrm = np.hypot(*d)
+        seg = a[i + 1:j]
+        dist = np.abs(d[0] * (seg[:, 1] - p[1]) - d[1] * (seg[:, 0] - p[0])) / nrm if nrm else np.hypot(*(seg - p).T)
+        k = int(np.argmax(dist))
+        if dist[k] > eps:
+            m = i + 1 + k
+            keep[m] = True
+            stack += [(i, m), (m, j)]
+    return [tuple(x) for x in a[keep]]
+
+
 def simplify(line):
+    pts = rdp(chaikin(line, SMOOTH), 0.35)
     out = []
-    for p in line:
-        q = (int(round(p[0])), int(round(p[1])))
+    for p in pts:
+        q = (round(p[0], 1), round(p[1], 1))
         if not out or out[-1] != q:
             out.append(q)
     return out
@@ -158,7 +214,7 @@ while level < 1:
         pts = simplify(line)
         if len(pts) < 2 or length(pts) < MIN_LEN:
             continue
-        parts.append("M" + " ".join(f"{x} {y}" for x, y in pts))
+        parts.append("M" + " ".join(f"{x:g} {y:g}" for x, y in pts))
     level += LEVEL_STEP
 d_all = "".join(parts)
 
