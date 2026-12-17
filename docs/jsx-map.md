@@ -72,7 +72,7 @@
 - `src/schedule/baseline.js`／`BaselineDialog.jsx`（2026-12-11）：基準線（套用範本自動存、附理由手動重存），寫 `schedule_baselines`。
 - `src/health/fromProject.js`（2026-12-11）：App 專案 → 健康度與紅黃綠樣式；規則本身在 `supabase/functions/_shared/health.js`（前端與 `send-digest` 共用）。checklist 項目常數在 `supabase/functions/_shared/checklist.js`，巨檔從那裡 import。
 - `src/overview/`（2026-12-11）：「跨專案里程碑」分頁，`milestones.js`（純函式）＋`OverviewPage.jsx`。
-- `src/home/`（2026-12-17，首頁改版，先上 preview）：新版首頁一律在這裡改，不要長回巨檔。`homeData.js`（KPI＋比上週、需要處理、接下來 4 週、地區彙總、表格排序；純函式，`SHOW_WEEK_DELTA` 一行關掉「比上週」）＋`homeData.test.js`、`HomePageV2.jsx`（版面）、`ProjectGlobe.jsx`（three.js 小地球，React.lazy 載入；手機寬度、減少動態效果、沒有 WebGL 時不載入，只顯示地區清單）、`landDots.js`／`countryCoords.js`（地球點陣與地區座標）、`uiVersion.js`（新舊版切換，localStorage `hotel-dash-ui`，預設新版；`html[data-ui="new"]` 時背景換成 `public/canvas/contour-*.svg`）。
+- `src/home/`（2026-12-17，首頁改版，先上 preview）：新版首頁一律在這裡改，不要長回巨檔。`homeData.js`（KPI、需要處理、接下來 4 週、地區彙總、表格排序；純函式；「比上週」12-17 Jim 決定拿掉）＋`homeData.test.js`、`HomePageV2.jsx`（版面）、`ProjectGlobe.jsx`（three.js 地球，自己一張「地區分布」卡，React.lazy 載入；換主題只換顏色不重建；標籤重疊時紅燈／專案多的優先；手機寬度、減少動態效果、沒有 WebGL 時不載入，只顯示地區清單）、`landDots.js`／`countryCoords.js`（地球點陣與地區座標）、`uiVersion.js`（新舊版切換，localStorage `hotel-dash-ui`，預設新版；`html[data-ui="new"]` 時背景換成 `public/canvas/contour-*.svg`）。
   - 背景等高線由 `scripts/gen_contour.py`（numpy）產生，調密度改 `LEVEL_STEP`，留白改 `KEEP`／遮罩參數，跑完重新 commit 兩張 SVG。
   - 假資料檢查頁：`dev/home-preview.html`，只在 Vercel preview build（`VERCEL_ENV=preview`）打包，見 `vite.config.js`；production 不會有。
   - 還原點：git tag `before-home-redesign-2026-12-17`。

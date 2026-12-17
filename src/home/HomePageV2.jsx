@@ -1,7 +1,7 @@
 // 新版首頁（2026-12-17 Jim 定案的版型，先上 preview）：
-//   上：精簡 KPI 列（可點，跟舊版一樣切換篩選；「比上週」由 homeData.SHOW_WEEK_DELTA 控制）
-//   中左：需要處理（紅黃燈＋卡在等誰＋7 天內到期，依急迫度；我的／全部）
-//   中右：接下來 4 週上線＋小地球（程式版，lazy；手機、減少動態效果、沒有 WebGL 時改 2D 清單）
+//   上：精簡 KPI 列（可點，跟舊版一樣切換篩選）
+//   中左：需要處理（紅黃燈＋卡在等誰＋7 天內到期，依急迫度；我的／全部）＋接下來 4 週上線（同一張卡）
+//   中右：地區分布，地球自己一張卡（程式版，lazy；手機、減少動態效果、沒有 WebGL 時只留地區清單）
 //   下：專案表格（表頭可排序、可篩選），可切回卡片（卡片沿用舊版 ProjectCard，外觀與點擊路徑不變）
 // 這個檔案不 import hotel-project-dashboard.jsx（避免循環），共用的元件與常數由 kit prop 傳進來。
 import { useState, useMemo, useEffect, lazy, Suspense, Fragment } from "react";
@@ -9,6 +9,24 @@ import { kpis, needsList, upcomingLaunches, regionSummary, sortProjects, regionO
 import { COUNTRY_COORDS } from "./countryCoords.js";
 
 const ProjectGlobe = lazy(() => import("./ProjectGlobe.jsx"));
+const GLOBE_H = 320;
+
+// 目前是深色還是淺色：html[data-theme] 一改（ThemeToggle）或系統主題一變就重新判斷。
+// 之前直接在 render 時呼叫 isDarkTheme()，但 data-theme 是在 App 的 useEffect 才寫上去，首頁不會因此重畫，
+// 地球就停在舊顏色，直到點篩選讓首頁重畫才換色（Jim 12-17 回報）。
+function useThemeDark(isDarkTheme) {
+  const [dark, setDark] = useState(isDarkTheme);
+  useEffect(() => {
+    const sync = () => setDark(isDarkTheme());
+    sync();
+    const mo = new MutationObserver(sync);
+    mo.observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme"] });
+    const mq = window.matchMedia?.("(prefers-color-scheme: dark)");
+    mq?.addEventListener?.("change", sync);
+    return () => { mo.disconnect(); mq?.removeEventListener?.("change", sync); };
+  }, [isDarkTheme]);
+  return dark;
+}
 
 const LEVEL = {
   red: { label: "紅燈", dot: "#E5484D", fg: "var(--red)", bg: "var(--red-subtle)" },
@@ -102,7 +120,7 @@ export default function HomePageV2({ projects, healthById = {}, meName, onOpen, 
   const reduced = useMedia("(prefers-reduced-motion: reduce)");
   const [webgl] = useState(hasWebGL);
   const showGlobe = wide && !reduced && webgl;
-  const dark = isDarkTheme();
+  const dark = useThemeDark(isDarkTheme);
 
   const isMine = useMemo(() => isMineBy(meName), [meName]);
   const pctOf = calcPct;
@@ -154,11 +172,6 @@ export default function HomePageV2({ projects, healthById = {}, meName, onOpen, 
   const showGroups = mineCount > 0 && mineCount < filtered.length;
 
   const panel = { ...GLASS, border: "1px solid var(--border)", boxShadow: RIM, borderRadius: 12 };
-  const delta = (d) => {
-    if (d === null || d === undefined) return null;
-    const txt = d === 0 ? "比上週 持平" : `比上週 ${d > 0 ? "+" : "−"}${Math.abs(d)}`;
-    return <span style={{ fontSize: 11, color: "var(--text-subtle)", fontFamily: "'DM Mono',monospace" }}>{txt}</span>;
-  };
   const stats = [
     { id: null, label: "專案總數", ...k.total, color: "var(--accent)" },
     { id: "overdue", label: "逾期未完成", ...k.overdue, color: k.overdue.value > 0 ? "var(--red)" : "var(--green)" },
@@ -193,8 +206,8 @@ export default function HomePageV2({ projects, healthById = {}, meName, onOpen, 
               <div style={{ display: "flex", alignItems: "baseline", gap: 8 }}>
                 <span style={{ fontSize: 26, fontWeight: 500, color: s.color, fontFamily: "'DM Mono',monospace", letterSpacing: -1 }}>{s.value}</span>
                 <span style={{ fontSize: 12, color: "var(--text-mid)" }}>{s.label}{s.sub ? <span style={{ color: "var(--text-subtle)" }}>（{s.sub}）</span> : null}</span>
+                {active && <span style={{ marginLeft: "auto", fontSize: 11, color: "var(--text-subtle)", whiteSpace: "nowrap" }}>點擊取消篩選</span>}
               </div>
-              <div style={{ minHeight: 16 }}>{active ? <span style={{ fontSize: 11, color: "var(--text-subtle)" }}>點擊取消篩選</span> : delta(s.delta)}</div>
             </div>
           );
         })}
@@ -235,10 +248,9 @@ export default function HomePageV2({ projects, healthById = {}, meName, onOpen, 
               )}
             </div>
           )}
-        </section>
 
-        {/* 接下來 4 週 + 地球 */}
-        <section style={{ ...panel, padding: "14px 16px", minWidth: 0, display: "flex", flexDirection: "column", gap: 10 }}>
+          {/* 接下來 4 週（Jim 12-17：跟需要處理放同一張卡，地球自己一張） */}
+          <div style={{ borderTop: "1px solid var(--border)", margin: "12px -16px 0", padding: "12px 16px 0", display: "flex", flexDirection: "column", gap: 10 }}>
           <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
             <Ico name="rocket" size={15} color="var(--amber)"/>
             <span style={{ fontSize: 14, fontWeight: 500, color: "var(--text)" }}>接下來 4 週</span>
@@ -269,14 +281,28 @@ export default function HomePageV2({ projects, healthById = {}, meName, onOpen, 
             ))}
             {upcoming.length > 5 && <span style={{ fontSize: 12, color: "var(--text-subtle)", padding: "2px 6px" }}>另有 {upcoming.length - 5} 個，可用上方「即將上線」篩選</span>}
           </div>
+          </div>
+        </section>
 
-          <div style={{ borderTop: "1px solid var(--border)", paddingTop: 8, marginTop: "auto" }}>
+        {/* 地區分布：地球自己一張卡 */}
+        <section style={{ ...panel, padding: "14px 16px", minWidth: 0, display: "flex", flexDirection: "column", gap: 8 }}>
+          <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+            <Ico name="pin" size={15} color="var(--accent)"/>
+            <span style={{ fontSize: 14, fontWeight: 500, color: "var(--text)" }}>地區分布</span>
+            <span style={{ fontSize: 12, color: "var(--text-subtle)" }}>{regions.length} 個地區</span>
+            {regionFilter !== "all" && (
+              <button onClick={() => setRegionFilter("all")} style={{ marginLeft: "auto", fontSize: 12, color: "var(--accent-text)", background: "none", border: "none", cursor: "pointer", fontFamily: "inherit", padding: 0 }}>清除地區篩選</button>
+            )}
+          </div>
+          <div style={{ flex: 1, display: "flex", flexDirection: "column", justifyContent: "center", minHeight: showGlobe ? GLOBE_H : 0 }}>
             {showGlobe ? (
-              <Suspense fallback={<div style={{ height: 220 }}/>}>
-                <ProjectGlobe regions={regions} dark={dark} onRegion={(r) => setRegionFilter((cur) => (cur === r ? "all" : r))}/>
+              <Suspense fallback={<div style={{ height: GLOBE_H }}/>}>
+                <ProjectGlobe regions={regions} dark={dark} height={GLOBE_H} onRegion={(r) => setRegionFilter((cur) => (cur === r ? "all" : r))}/>
               </Suspense>
             ) : null}
-            <div style={{ display: "flex", flexWrap: "wrap", gap: 6, marginTop: showGlobe ? 4 : 0 }}>
+          </div>
+          <div>
+            <div style={{ display: "flex", flexWrap: "wrap", gap: 6 }}>
               {regions.map((r) => {
                 const on = regionFilter === r.region;
                 return (

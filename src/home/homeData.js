@@ -2,9 +2,6 @@
 // 專案格式同 dbToUi（info、basicChecked、faqChecked、batch2Checked、tasks）；完成度由呼叫端傳入 pctOf，
 // 避免這裡重抄一份 calcPct。日期一律用 YYYY-MM-DD 字串＋today（本地日期），不用 new Date() 取「現在」。
 
-// 「比上週」要不要顯示：Jim 還沒決定，預設顯示在 3 張卡上。不要的話把這裡改成 false 即可，畫面會自動拿掉。
-export const SHOW_WEEK_DELTA = true;
-
 const DAY = 86400000;
 const dn = (iso) => Math.round(Date.parse(iso + "T00:00:00Z") / DAY);
 export const daysBetween = (fromIso, toIso) => (fromIso && toIso ? dn(toIso) - dn(fromIso) : null);
@@ -31,30 +28,14 @@ export const isSoonOn = (p, asOf) => {
   return d !== null && d >= 0 && d <= 30;
 };
 
-/**
- * 頂部 KPI。delta = 本週數字 − 7 天前的數字；null 代表不顯示比上週。
- * - 專案總數：7 天前已建立的專案數（createdAt）。
- * - 即將上線：以 7 天前為基準重算一次（上線日落在當時的 0–30 天內）。
- * - 逾期未完成：以 7 天前為基準重算，但完成度只有「現在」的值（沒有歷史快照），所以這週剛補完的專案
- *   不會算進上週，數字可能偏低。等 project_health_daily 累積滿 7 天後可改讀快照。
- * - 已完成資料：沒有完成日期的紀錄，不顯示比上週。
- */
+/** 頂部 KPI。（「比上週」Jim 2026-12-17 看過 preview 後決定拿掉。） */
 export function kpis(projects, { today, pctOf }) {
-  const weekAgo = addDays(today, -7);
   const pcts = new Map(projects.map((p) => [p.id, pctOf(p)]));
-  const total = projects.length;
-  const totalPrev = projects.filter((p) => (p.createdAt || "").slice(0, 10) <= weekAgo && p.createdAt).length;
-  const overdue = projects.filter((p) => isOverdueOn(p, today, pcts.get(p.id))).length;
-  const overduePrev = projects.filter((p) => isOverdueOn(p, weekAgo, pcts.get(p.id)) && (!p.createdAt || p.createdAt.slice(0, 10) <= weekAgo)).length;
-  const soon = projects.filter((p) => isSoonOn(p, today)).length;
-  const soonPrev = projects.filter((p) => isSoonOn(p, weekAgo) && (!p.createdAt || p.createdAt.slice(0, 10) <= weekAgo)).length;
-  const done = projects.filter((p) => pcts.get(p.id) === 100).length;
-  const delta = (now, prev) => (SHOW_WEEK_DELTA ? now - prev : null);
   return {
-    total: { value: total, delta: delta(total, totalPrev) },
-    overdue: { value: overdue, delta: delta(overdue, overduePrev) },
-    soon: { value: soon, delta: delta(soon, soonPrev) },
-    done: { value: done, delta: null },
+    total: { value: projects.length },
+    overdue: { value: projects.filter((p) => isOverdueOn(p, today, pcts.get(p.id))).length },
+    soon: { value: projects.filter((p) => isSoonOn(p, today)).length },
+    done: { value: projects.filter((p) => pcts.get(p.id) === 100).length },
   };
 }
 

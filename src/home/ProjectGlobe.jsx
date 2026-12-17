@@ -28,14 +28,32 @@ const glowTex = (hex) => canvasTexture(256, 256, (g) => {
   gr.addColorStop(0, "rgba(0,0,0,0)"); gr.addColorStop(0.42, hex + "44"); gr.addColorStop(1, hex + "00");
   g.fillStyle = gr; g.fillRect(0, 0, 256, 256);
 });
-function textSprite(txt, color) {
-  const font = '600 56px "Noto Sans TC", sans-serif';
+// 地區標籤：字縮小（Jim 12-17：原本太大、擠在一起），文字從標記右側開始；顏色跟主題走，換主題時重畫貼圖。
+const LABEL_H = 0.075; // 世界座標高度；地球半徑 1、預設鏡頭距離下約 12px 字
+const THEME = {
+  light: { base: "#F1EFEC", land: "#B3ADA4", text: "#3A3A3A", outline: "rgba(255,255,255,0.9)" },
+  dark: { base: "#262632", land: "#6A6A80", text: "#D2D2DC", outline: "rgba(20,20,28,0.9)" },
+};
+function drawLabel(sprite, txt, pal) {
+  const font = '600 44px "Noto Sans TC", sans-serif';
   const probe = document.createElement("canvas").getContext("2d");
   probe.font = font;
-  const w = Math.ceil(probe.measureText(txt).width) + 40;
-  const tex = canvasTexture(w, 84, (g) => { g.font = font; g.fillStyle = color; g.textBaseline = "middle"; g.fillText(txt, 20, 44); });
-  const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, transparent: true, depthWrite: false }));
-  s.scale.set((w / 84) * 0.3, 0.3, 1);
+  const w = Math.ceil(probe.measureText(txt).width) + 24;
+  const tex = canvasTexture(w, 64, (g) => {
+    g.font = font; g.textBaseline = "middle"; g.lineJoin = "round";
+    g.lineWidth = 10; g.strokeStyle = pal.outline; g.strokeText(txt, 12, 34);
+    g.fillStyle = pal.text; g.fillText(txt, 12, 34);
+  });
+  sprite.material.map?.dispose();
+  sprite.material.map = tex;
+  sprite.material.needsUpdate = true;
+  sprite.scale.set((w / 64) * LABEL_H, LABEL_H, 1);
+}
+function textSprite(txt, pal) {
+  const s = new THREE.Sprite(new THREE.SpriteMaterial({ transparent: true, depthWrite: false, depthTest: false }));
+  s.center.set(0, 0.5); // 左緣對齊標記，字往右長
+  s.renderOrder = 10;
+  drawLabel(s, txt, pal);
   return s;
 }
 
@@ -43,6 +61,14 @@ export default function ProjectGlobe({ regions, dark, onRegion, height = 220 }) 
   const boxRef = useRef(null);
   const onRegionRef = useRef(onRegion);
   useEffect(() => { onRegionRef.current = onRegion; }, [onRegion]);
+  // 主題只換顏色，不重建場景（重建會讓地球轉回起始角度）。這個 effect 排在建場景的 effect 前面，
+  // 第一次掛載時先把 darkRef 設好，建場景時就用正確的顏色。
+  const darkRef = useRef(dark);
+  const applyThemeRef = useRef(null);
+  useEffect(() => {
+    darkRef.current = dark;
+    applyThemeRef.current?.(dark);
+  }, [dark]);
 
   useEffect(() => {
     const box = boxRef.current;
@@ -75,7 +101,9 @@ export default function ProjectGlobe({ regions, dark, onRegion, height = 220 }) 
     const disposables = [];
     const track = (o) => { disposables.push(o); return o; };
 
-    const base = new THREE.Mesh(track(new THREE.SphereGeometry(1, 64, 48)), track(new THREE.MeshBasicMaterial({ color: dark ? "#262632" : "#F1EFEC" })));
+    const pal0 = THEME[darkRef.current ? "dark" : "light"];
+    const baseMat = track(new THREE.MeshBasicMaterial({ color: pal0.base }));
+    const base = new THREE.Mesh(track(new THREE.SphereGeometry(1, 64, 48)), baseMat);
     scene.add(base);
     const pts = [];
     LAND.split(";").forEach((row) => {
@@ -90,7 +118,8 @@ export default function ProjectGlobe({ regions, dark, onRegion, height = 220 }) 
     const dg = track(new THREE.BufferGeometry());
     dg.setAttribute("position", new THREE.Float32BufferAttribute(pts, 3));
     const dmap = track(dotTex());
-    scene.add(new THREE.Points(dg, track(new THREE.PointsMaterial({ size: 0.017, map: dmap, alphaTest: 0.5, color: dark ? "#6A6A80" : "#B3ADA4" }))));
+    const landMat = track(new THREE.PointsMaterial({ size: 0.017, map: dmap, alphaTest: 0.5, color: pal0.land }));
+    scene.add(new THREE.Points(dg, landMat));
     const halo = new THREE.Sprite(track(new THREE.SpriteMaterial({ map: track(glowTex("#E8621A")), transparent: true, depthWrite: false })));
     halo.scale.set(2.9, 2.9, 1);
     scene.add(halo);
@@ -110,10 +139,10 @@ export default function ProjectGlobe({ regions, dark, onRegion, height = 220 }) 
       const hit = new THREE.Mesh(track(new THREE.SphereGeometry(0.09, 8, 6)), track(new THREE.MeshBasicMaterial({ visible: false })));
       hit.position.copy(hd.position);
       hit.userData.region = r.region;
-      const lb = textSprite(`${r.region} ${r.count}`, dark ? "#C8C8D2" : "#444444");
-      track(lb.material.map); track(lb.material);
-      lb.position.copy(dir.clone().multiplyScalar(1 + ht + 0.11));
-      lb.userData.dir = dir;
+      const lb = textSprite(`${r.region} ${r.count}`, pal0);
+      track(lb.material);
+      lb.position.copy(dir.clone().multiplyScalar(1 + ht)).addScaledVector(new THREE.Vector3(0, 1, 0).cross(dir).normalize(), 0.04);
+      lb.userData = { dir, txt: `${r.region} ${r.count}`, rank: (r.level === "red" ? 2000 : r.level === "yellow" ? 1000 : 0) + r.count };
       scene.add(sp, hd, hit, lb);
       hits.push(hit); labels.push(lb);
       if (r.level === "red") {
@@ -122,6 +151,14 @@ export default function ProjectGlobe({ regions, dark, onRegion, height = 220 }) 
         scene.add(rg); rings.push(rg);
       }
     });
+
+    applyThemeRef.current = (isDark) => {
+      const pal = THEME[isDark ? "dark" : "light"];
+      baseMat.color.set(pal.base);
+      landMat.color.set(pal.land);
+      labels.forEach((lb) => drawLabel(lb, lb.userData.txt, pal));
+    };
+    const byRank = [...labels].sort((a, b) => b.userData.rank - a.userData.rank);
 
     const size = () => {
       const w = box.clientWidth || 300, h = box.clientHeight || height;
@@ -156,14 +193,27 @@ export default function ProjectGlobe({ regions, dark, onRegion, height = 220 }) 
     let visible = true, raf = 0, alive = true;
     const io = window.IntersectionObserver ? new IntersectionObserver((es) => { visible = es[es.length - 1].isIntersecting; }) : null;
     io?.observe(box);
-    const camDir = new THREE.Vector3();
+    const camDir = new THREE.Vector3(), tmpA = new THREE.Vector3(), tmpB = new THREE.Vector3(), camRight = new THREE.Vector3();
     const loop = (t) => {
       if (!alive) return;
       raf = requestAnimationFrame(loop);
       if (!visible || document.hidden) return;
       ctl.update();
       camDir.copy(cam.position).normalize();
-      labels.forEach((lb) => { lb.visible = lb.userData.dir.dot(camDir) > 0.15; });
+      // 背面的標籤藏起來；正面互相重疊時，紅燈／專案多的地區優先顯示，其餘藏起來
+      const rect = renderer.domElement;
+      const W = rect.clientWidth, H = rect.clientHeight, placed = [];
+      byRank.forEach((lb) => {
+        if (lb.userData.dir.dot(camDir) <= 0.15) { lb.visible = false; return; }
+        tmpA.copy(lb.position).project(cam);
+        tmpB.copy(lb.position).addScaledVector(camRight.setFromMatrixColumn(cam.matrixWorld, 0), lb.scale.x).project(cam);
+        const x = (tmpA.x + 1) * W / 2, y = (1 - tmpA.y) * H / 2, w = (tmpB.x - tmpA.x) * W / 2;
+        const hh = (lb.scale.y / lb.scale.x) * w;
+        const box = [x, y - hh / 2, x + w, y + hh / 2];
+        const hit = placed.some((b) => box[0] < b[2] + 4 && box[2] + 4 > b[0] && box[1] < b[3] && box[3] > b[1]);
+        lb.visible = !hit;
+        if (!hit) placed.push(box);
+      });
       rings.forEach((rg) => {
         rg.quaternion.copy(cam.quaternion);
         const k = reduced ? 0.5 : (t / 1400) % 1;
@@ -181,11 +231,13 @@ export default function ProjectGlobe({ regions, dark, onRegion, height = 220 }) 
       renderer.domElement.removeEventListener("pointerdown", onDown);
       renderer.domElement.removeEventListener("pointerup", onUp);
       ctl.dispose();
+      applyThemeRef.current = null;
+      labels.forEach((lb) => lb.material.map?.dispose());
       disposables.forEach((d) => d.dispose?.());
       renderer.dispose();
       renderer.domElement.remove();
     };
-  }, [regions, dark, height]);
+  }, [regions, height]);
 
   return <div ref={boxRef} style={{ width: "100%", height, position: "relative" }} aria-label="專案地區分布地球，點標記可篩選該地區"/>;
 }

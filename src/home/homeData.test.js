@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { kpis, needsList, upcomingLaunches, regionSummary, sortProjects, addDays, SHOW_WEEK_DELTA } from "./homeData.js";
+import { kpis, needsList, upcomingLaunches, regionSummary, sortProjects, addDays } from "./homeData.js";
 
 const today = "2026-12-17";
 const P = (id, info = {}, extra = {}) => ({ id, createdAt: "2026-11-01T00:00:00Z", tasks: [], ...extra, info: { name: id, region: "台灣", pic: "Jim", ...info } });
@@ -12,7 +12,7 @@ test("addDays crosses month", () => {
   assert.equal(addDays(today, -7), "2026-12-10");
 });
 
-test("kpis values and week deltas", () => {
+test("kpis values", () => {
   const list = [
     P("a", { batch1Deadline: "2026-12-12" }),             // overdue now, not a week ago
     P("b", { launchDate: "2026-12-20" }),                  // soon now and a week ago
@@ -25,12 +25,6 @@ test("kpis values and week deltas", () => {
   assert.equal(k.overdue.value, 1);
   assert.equal(k.soon.value, 2);
   assert.equal(k.done.value, 1);
-  assert.equal(k.done.delta, null);
-  if (SHOW_WEEK_DELTA) {
-    assert.equal(k.total.delta, 1);
-    assert.equal(k.overdue.delta, 1);
-    assert.equal(k.soon.delta, 1);
-  }
 });
 
 test("needsList orders red, yellow, then due by days, and fills who", () => {
