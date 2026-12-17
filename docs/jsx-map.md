@@ -38,7 +38,9 @@
 | `NOTIFY_OPTIONS` / `NotificationPanel` | 675–853 | 通知設定面板（訂閱專案、提前天數、取消訂閱） |
 | `InAppNotifModal` | 854–949 | 站內即時通知彈窗（緊急 / 客戶通知） |
 | `CalendarPage` | 950–1311 | 行事曆頁（2026-12-09 起唯讀：只顯示；點任務事件跳專案「時程」分頁，不再新增／編輯／刪除任務） |
-| `HomePage` | 1312–1622 | 首頁：專案列表、地區/PIC 篩選、統計 |
+| `ProjectCard` | `grep -n "^const ProjectCard"` | 首頁專案卡片（2026-12-17 從 `HomePage` 抽出，舊版首頁與新版「卡片」檢視共用） |
+| `HomePage` | 1312–1622 | 舊版首頁：專案列表、地區/PIC 篩選、統計（新舊版切換到「舊版」時才用） |
+| `homeKit` / `HomeV2` / `UiVersionToggle` | `grep -n "homeKit\|HomeV2\|UiVersionToggle"`（`AI Chat` 區塊前） | 新版首頁的接線：把巨檔裡的共用元件打包給 `src/home/HomePageV2.jsx`；header 的新版／舊版切換 |
 | `GEMINI_API_KEY` / `renderMarkdown` / `AiPanel` | 1623–1908 | **Gemini AI 區**：AI 助理面板（fetch Gemini API） |
 | `CustomerAccessPanel` | 1909–2072 | 客戶後台帳號管理（呼叫 `customer-access-manage`） |
 | `SiteChatEbConsolePanel` | ~2615–2870（`CustomerAccessPanel` 之後、`JiraTab` 之前） | 2026-08-27 新增，2026-09-01 改成工作佇列架構（詳見 `docs/todo.md` #11）：內部限定的 SiteChat→eb-console 推送面板（預覽 `sitechat_settings` 的三語 bot_name/greeting/theme + 人工審核）。「確認推送」`handlePush()` 現在只是對 `sitechat_ebconsole_pushes` 做一筆 `insert(status:'pending')`（**不再呼叫** `EBCONSOLE_PROXY`/`ebconsole-proxy`，那支 Edge Function 目前保留部署但沒有呼叫者），真正打 eb-admin.aiello.ai 的工作由 `scripts/ebconsole-push-agent.mjs`（Jim 本機跑的常駐輪詢腳本，因為 eb-admin 的防火牆只讓內網連、Edge Function 沒有固定出口 IP 連不到）認領處理；面板在有 pending/processing 任務時每 3 秒自動輪詢刷新紀錄。觸發按鈕是 `ProjectDetail` 裡緊接在「飯店填寫表單連結」卡片後面、`info.products.includes("SiteChat")` 才顯示的新 Card；狀態 `showEbConsolePush` 宣告處緊鄰既有的 `showCustomerAccess`。 |
@@ -70,6 +72,10 @@
 - `src/schedule/baseline.js`／`BaselineDialog.jsx`（2026-12-11）：基準線（套用範本自動存、附理由手動重存），寫 `schedule_baselines`。
 - `src/health/fromProject.js`（2026-12-11）：App 專案 → 健康度與紅黃綠樣式；規則本身在 `supabase/functions/_shared/health.js`（前端與 `send-digest` 共用）。checklist 項目常數在 `supabase/functions/_shared/checklist.js`，巨檔從那裡 import。
 - `src/overview/`（2026-12-11）：「跨專案里程碑」分頁，`milestones.js`（純函式）＋`OverviewPage.jsx`。
+- `src/home/`（2026-12-17，首頁改版，先上 preview）：新版首頁一律在這裡改，不要長回巨檔。`homeData.js`（KPI＋比上週、需要處理、接下來 4 週、地區彙總、表格排序；純函式，`SHOW_WEEK_DELTA` 一行關掉「比上週」）＋`homeData.test.js`、`HomePageV2.jsx`（版面）、`ProjectGlobe.jsx`（three.js 小地球，React.lazy 載入；手機寬度、減少動態效果、沒有 WebGL 時不載入，只顯示地區清單）、`landDots.js`／`countryCoords.js`（地球點陣與地區座標）、`uiVersion.js`（新舊版切換，localStorage `hotel-dash-ui`，預設新版；`html[data-ui="new"]` 時背景換成 `public/canvas/contour-*.svg`）。
+  - 背景等高線由 `scripts/gen_contour.py`（numpy）產生，調密度改 `LEVEL_STEP`，留白改 `KEEP`／遮罩參數，跑完重新 commit 兩張 SVG。
+  - 假資料檢查頁：`dev/home-preview.html`，只在 Vercel preview build（`VERCEL_ENV=preview`）打包，見 `vite.config.js`；production 不會有。
+  - 還原點：git tag `before-home-redesign-2026-12-17`。
 - `src/OrganicLoader.jsx`（2026-10-06 新增）：全站 loading 動畫的**唯一替換點**。jsx 內共 11 處 `<OrganicLoader .../>`（`grep -n "<OrganicLoader" src/hotel-project-dashboard.jsx`），取代原本的 `animation:"spin ..."` 轉圈。
 - `src/theme.js`（2026-10-06 新增）：淺／深色主題的 CSS 變數 token 本體（`LIGHT_TOKENS`／`DARK_TOKENS` 兩個字串）。`GLOBAL_CSS` 用 `${LIGHT_TOKENS}`／`${DARK_TOKENS}` 在四個位置（`:root`、dark media、`html[data-theme=light]`、`html[data-theme=dark]`）各引用一次，**改主題色只動這個檔案一處**。
 - `src/glassFx.js`（2026-10-06 新增）：Liquid Glass 的質感加成層，模組載入時把 CSS 注入 `<head>`（id=`glass-fx-css`）並掛一個全站 `pointermove` listener。匯出 `GLASS_BG`／`GLASS_BG_HOVER`（斜向光背景）、`RIM`／`RIM_HOVER`（邊緣高光）、`tint(a)`（色調陰影）、`glassTint(name)`（玻璃底＋同色系淡色，完成/啟用態用）、`PANEL_SHADOW`（側邊面板陰影）、`MODAL_SHADOW`（彈窗陰影）、`CTA_CLASS`（主色 CTA 按鈕，`grep -n CTA_CLASS` 可列出全部套用處）；`className="lg-live"` 啟用游標邊緣光。jsx 內引用處：`grep -n "GLASS_BG\|RIM\|tint(\|lg-live" src/hotel-project-dashboard.jsx`。材質參數（透明度/blur）仍在 `GLASS` 常數與 GLOBAL_CSS 的 `--glass-surface`，不在這個檔案。細節見 `docs/todo.md`「Glass v2」。

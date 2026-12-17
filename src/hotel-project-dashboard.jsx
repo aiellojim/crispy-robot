@@ -4,6 +4,8 @@ import { createClient } from "@supabase/supabase-js";
 import OrganicLoader from "./OrganicLoader.jsx";
 import SchedulePage from "./schedule/SchedulePage.jsx";
 import OverviewPage from "./overview/OverviewPage.jsx";
+import HomePageV2 from "./home/HomePageV2.jsx";
+import { useUiVersion } from "./home/uiVersion.js";
 import { useIme } from "./ime.js";
 import { healthOfProject, HEALTH_STYLE } from "./health/fromProject.js";
 import { waitingOnLabel } from "../supabase/functions/_shared/health.js";
@@ -1779,6 +1781,215 @@ const HealthBadge = ({ health, compact = false }) => {
   );
 };
 
+// 首頁專案卡片（舊版首頁的卡片原樣抽出來，新版首頁的「卡片」檢視也用同一個，外觀與點擊路徑不變）。
+const ProjectCard = ({ proj, health, onOpen, onDelete }) => {
+  const pct = calcPct(proj);
+  const { hasAva, hasAca, hasGw, hasTmsp, hasIptv } = getFlags(proj.info.products, proj.info.integrations);
+  const rd = proj.info.region==="其他"?(proj.info.regionOther||"其他"):proj.info.region;
+  const d  = daysUntil(proj.info.launchDate);
+  const isComplete = pct===100, isSoon = d!==null&&d>=0&&d<=30;
+  // health 由呼叫端傳入
+  const nd = [
+    { label:"第一批期限", date:proj.info.batch1Deadline },
+    { label:"第二批期限", date:proj.info.batch2Deadline },
+  ].filter(x=>x.date).map(x=>({ ...x, days:daysUntil(x.date) }))
+   .filter(x=>x.days!==null&&x.days>=0).sort((a,b)=>a.days-b.days)[0]??null;
+
+  const basicDone = hasAva ? BASIC_ITEMS.filter(k => proj.basicChecked[k]).length : 0;
+  const acaDone   = hasAca && proj.basicChecked[ACA_ITEM] ? 1 : 0;
+  const tmspDone  = hasTmsp && proj.basicChecked[TMSP_ITEM] ? 1 : 0;
+  const faqDone   = (hasAva||hasGw) ? Object.entries(proj.faqChecked).filter(([k,v])=>v&&(k!==FAQ_TV_ITEM||hasIptv)).length : 0;
+  const b2done    = (hasAva?BATCH2_ITEMS.filter(it=>proj.batch2Checked[it]).length:0)+(hasGw&&proj.batch2Checked[GW_ITEM]?1:0);
+  const b2total   = (hasAva?BATCH2_ITEMS.length:0)+(hasGw?1:0);
+  return (
+    <div className="lg-live"
+      style={{ position:"relative", overflow:"hidden", clipPath:"inset(0px round 12px)",
+        ...GLASS,
+        border:"1px solid var(--border)", borderRadius:12,
+        padding:20, cursor:"pointer",
+        boxShadow:`var(--shadow-sm), ${RIM}`,
+        transition:"border-color 0.15s, box-shadow 0.25s, background 0.25s, transform 0.45s cubic-bezier(0.34,1.56,0.64,1)",
+        animation:"fadeIn 0.2s ease" }}
+      {...kbd(()=>onOpen(proj.id))}
+      onMouseEnter={e=>{
+        e.currentTarget.style.borderColor="var(--accent-border)";
+        e.currentTarget.style.boxShadow=`0 10px 28px ${tint(0.14)}, var(--shadow), ${RIM_HOVER}`;
+        e.currentTarget.style.background=GLASS_BG_HOVER;
+        const glow = e.currentTarget.querySelector(".card-glow");
+        if (glow) glow.style.opacity = "1";
+      }}
+      onMouseMove={e=>{
+        // 毛玻璃光斑跟著滑鼠走＋輕微 3D 傾斜 — 比照 liquid-glass demo 定版的做法，
+        // 光斑位置/卡片角度都是即時算出來的，不是播放固定動畫，才會感覺像實體玻璃。
+        const r = e.currentTarget.getBoundingClientRect();
+        const px = (e.clientX - r.left) / r.width, py = (e.clientY - r.top) / r.height;
+        const glow = e.currentTarget.querySelector(".card-glow");
+        if (glow) {
+          // 深色模式維持原本的白色高光（卡片底色深，白光對比夠）；淺色模式卡片底色
+          // 本來就接近白色，同樣的白色光斑疊上去幾乎看不出來，所以改用品牌 accent 橘
+          // （--accent 淺色模式的色號 #E8621A → 232,98,26），色調跟全站 CTA／連結一致，
+          // 不是另外挑的新顏色。濃度原本 0.4/0.16，Jim 2026-10-02 實測後覺得可以再濃
+          // 一點，調成 0.5/0.2（白色版本是 0.55/0.22，兩者現在接近，不用再往下調了）。
+          // 之後還要再調，直接改這兩個數字即可，不用動其他邏輯。
+          const rgb = isDarkTheme() ? "255,255,255" : "232,98,26";
+          glow.style.background = `radial-gradient(circle at ${(px*100).toFixed(1)}% ${(py*100).toFixed(1)}%, rgba(${rgb},0.5) 0%, rgba(${rgb},0.2) 30%, transparent 62%)`;
+        }
+        // 這些卡片比 demo 的示範卡片大上快一倍寬（minmax(500px,...) vs demo 的 280px），
+        // 同樣的旋轉角度在更大的面上視覺位移量會放大很多，所以角度要降更低、
+        // perspective 距離也要拉遠，手感才會跟 demo 一致（而不是同角度套用在更大的卡片上）。
+        const MAX_TILT = 2;
+        const rx = (0.5 - py) * MAX_TILT * 2, ry = (px - 0.5) * MAX_TILT * 2;
+        if (!prefersReducedMotion()) e.currentTarget.style.transform = `translateY(-4px) perspective(1800px) rotateX(${rx.toFixed(2)}deg) rotateY(${ry.toFixed(2)}deg)`;
+      }}
+      onMouseLeave={e=>{
+        e.currentTarget.style.borderColor="var(--border)";
+        e.currentTarget.style.boxShadow=`var(--shadow-sm), ${RIM}`;
+        e.currentTarget.style.background=GLASS_BG;
+        e.currentTarget.style.transform="translateY(0) perspective(1800px) rotateX(0deg) rotateY(0deg)";
+        const glow = e.currentTarget.querySelector(".card-glow");
+        if (glow) glow.style.opacity = "0";
+      }}>
+
+      {/* 毛玻璃聚光光斑。2026-10-02 第二次修正：第一次只在 .card-glow 自己身上同時加
+          borderRadius + overflow:hidden，想說「裁切跟濾鏡同一個元素上總該有效」，但
+          Jim 回報深色模式下四角還是看得到——查證後這個假設本身就是錯的：overflow:hidden
+          只會裁切「這個元素自己的子孫內容」的溢出，並不會回頭裁掉這個元素自己的
+          filter:blur() 往外暈開的範圍，兩者加在同一個元素上無效，這是 CSS filter
+          效果的已知限制，不是瀏覽器差異或 bug。真正可靠的做法是標準的「裁切用外層、
+          濾鏡用內層」兩層結構：外層只負責 overflow:hidden + borderRadius 把形狀裁成
+          圓角，本身完全不帶 filter；真正套 filter:blur() 的 .card-glow 當內層子元素，
+          它暈出去的範圍會被外層的裁切邊界擋住，而不是靠自己擋自己。 */}
+      <div style={{ position:"absolute", inset:0, borderRadius:12, overflow:"hidden", pointerEvents:"none" }}>
+        <div className="card-glow" style={{ position:"absolute", inset:0, pointerEvents:"none",
+          filter:"blur(22px)", opacity:0, transition:"opacity 0.45s ease", mixBlendMode:"soft-light" }}/>
+      </div>
+
+      {/* Row 1 */}
+      <div style={{ display:"flex", justifyContent:"space-between", alignItems:"flex-start", marginBottom:10 }}>
+        <div style={{ flex:1, minWidth:0 }}>
+          <div style={{ display:"flex", alignItems:"center", gap:8, flexWrap:"wrap", marginBottom:3 }}>
+            <span style={{ fontSize:16, fontWeight:500, color:C.text }}>{proj.info.name||"（未命名）"}</span>
+            {proj.info.hotelId && <span style={{ fontSize:12, color:C.textLight, fontFamily:"'DM Mono',monospace", background:C.bg, padding:"2px 7px", borderRadius:6 }}>#{proj.info.hotelId}</span>}
+            {rd && <span style={{ fontSize:12, background:C.accentLight, color:C.accentText, border:`1px solid ${C.accentBorder}`, borderRadius:6, padding:"2px 9px", fontWeight:400 }}>{rd}</span>}
+            {isComplete  && <span style={{ fontSize:12, background:C.greenLight, color:C.green, border:`1px solid ${C.green}33`, borderRadius:6, padding:"2px 9px", fontWeight:500 }}>✓ 完成</span>}
+            {!isComplete && health && <HealthBadge health={health}/>}
+            {!isComplete && isSoon && <span style={{ fontSize:12, background:C.amberLight, color:C.amber, border:`1px solid ${C.amber}33`, borderRadius:6, padding:"2px 8px 2px 6px", fontWeight:500, display:"inline-flex", alignItems:"center", gap:4 }}><Ico name="rocket" size={11} color="var(--amber)"/>即將上線</span>}
+          </div>
+          {proj.info.address && <div style={{ display:"flex", alignItems:"center", gap:4, fontSize:12, color:C.textLight, marginTop:2 }}>
+            <Ico name="pin" size={12} color="var(--text-subtle)"/> {proj.info.address}
+          </div>}
+          {!isComplete && health && health.level !== "green" && (
+            <div style={{ fontSize:12, color:C.textMid, marginTop:4 }}>
+              {health.reasons[0].text}{health.reasons.length > 1 ? `，另有 ${health.reasons.length - 1} 項` : ""}
+            </div>
+          )}
+        </div>
+        <button aria-label="移除專案" onClick={async e=>{ e.stopPropagation(); if(await askConfirm({ title:"移除專案", message:`確定要移除「${proj.info.name||"此專案"}」嗎？`, confirmLabel:"移除" })) onDelete(proj.id); }}
+          style={{ background:"none", border:`1px solid ${C.border}`, borderRadius:8, padding:"4px 9px",
+            cursor:"pointer", fontSize:13, color:C.textLight, lineHeight:1,
+            transition:"all 0.15s", fontFamily:"inherit", flexShrink:0, marginLeft:8 }}
+          className="hv-danger"
+          title="移除專案"><Ico name="trash" size={14} color="currentColor"/></button>
+      </div>
+
+      {/* Row 2a: Products + PIC */}
+      {(proj.info.products.length>0||proj.info.pic) && (
+        <div style={{ display:"flex", alignItems:"center", gap:6, marginBottom:6, flexWrap:"wrap" }}>
+          {proj.info.products.map(p=>(
+            <span key={p} style={{ fontSize:12, fontWeight:500, color:"var(--text)", background:"transparent", border:"1px solid var(--border-mid)", borderRadius:8, padding:"2px 10px 2px 8px", display:"inline-flex", alignItems:"center", gap:6 }}>
+              <span aria-hidden="true" style={{ width:7, height:7, borderRadius:"50%", background:PRODUCT_COLORS[p]||C.accent, flexShrink:0 }}/>{p}
+            </span>
+          ))}
+          {proj.info.pic && <span style={{ marginLeft:"auto", fontSize:12, background:C.greenLight, color:C.green, border:`1px solid ${C.green}33`, borderRadius:6, padding:"2px 8px 2px 6px", fontWeight:400, display:"inline-flex", alignItems:"center", gap:4 }}><Ico name="user" size={11} color="var(--green)"/>{proj.info.pic}</span>}
+        </div>
+      )}
+
+      {/* Row 2b: Integrations + Jira */}
+      {(proj.info.integrations.length>0||proj.info.jiraEpic) && (
+        <div style={{ display:"flex", alignItems:"center", gap:6, marginBottom:12, flexWrap:"wrap" }}>
+          {proj.info.integrations.map(intg=>(
+            <span key={intg} style={{ fontSize:12, fontWeight:400, color:C.textMid, background:C.white, border:`1.5px solid ${C.border}`, borderRadius:8, padding:"2px 10px" }}>{intg}</span>
+          ))}
+          {proj.info.jiraEpic && (
+            <a href={proj.info.jiraEpic} target="_blank" rel="noreferrer" onClick={e=>e.stopPropagation()}
+              style={{ marginLeft:"auto", display:"inline-flex", alignItems:"center", gap:4, fontSize:12,
+                color:"#0052cc", textDecoration:"none", fontWeight:400, background:"#e9f0ff",
+                border:"1px solid #b3c7f7", borderRadius:6, padding:"3px 9px", whiteSpace:"nowrap", flexShrink:0 }}>
+              <svg width="11" height="11" viewBox="0 0 24 24" fill="#0052cc"><path d="M11.571 11.429L6.857 6.714A6 6 0 0 1 17.143 17l-5.572-5.571zm.858.857L17.143 17A6 6 0 0 1 6.857 6.714l5.572 5.572z"/></svg>
+              Jira Epic
+            </a>
+          )}
+        </div>
+      )}
+
+      {/* Row 3: Dates */}
+      {(proj.info.launchDate||nd) && (
+        <div style={{ display:"grid", gridTemplateColumns:nd&&proj.info.launchDate?"1fr 1fr":"1fr", gap:8, marginBottom:14 }}>
+          {proj.info.launchDate && (
+            <div style={{ display:"flex", alignItems:"center", gap:6, background:C.bg, borderRadius:8, padding:"7px 12px" }}>
+              <Ico name="calendar" size={13} color="var(--text-subtle)"/>
+              <span style={{ fontSize:12, color:C.textMid }}>上線日</span>
+              <span style={{ fontSize:12, color:C.text, fontWeight:500, fontFamily:"'DM Mono',monospace" }}>{proj.info.launchDate}</span>
+              {d!==null&&d>=0 && <span style={{ marginLeft:"auto", fontSize:12, fontWeight:400, color:d<=7?C.red:d<=30?C.amber:C.textLight }}>{d===0?"今天":`${d}天後`}</span>}
+            </div>
+          )}
+          {nd && (
+            <div style={{ display:"flex", alignItems:"center", gap:6,
+              background:nd.days<=7?"var(--red-subtle)":"var(--green-light)",
+              border:`1px solid ${nd.days<=7?C.red+"33":C.green+"33"}`,
+              borderRadius:8, padding:"7px 12px" }}>
+              <Ico name="calendar" size={13} color={nd.days<=7?C.red:C.green}/>
+              <span style={{ fontSize:12, color:nd.days<=7?C.red:C.green }}>{nd.label}</span>
+              <span style={{ fontSize:12, color:C.text, fontWeight:500, fontFamily:"'DM Mono',monospace", marginLeft:2 }}>{nd.date}</span>
+              <span style={{ marginLeft:"auto", fontSize:12, fontWeight:400, color:nd.days<=7?C.red:C.green }}>{nd.days===0?"今天":`${nd.days}天`}</span>
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* Row 4: Progress */}
+      <div style={{ display:"flex", alignItems:"center", gap:10, marginBottom:10 }}>
+        <span style={{ fontSize:12, color:C.textMid, whiteSpace:"nowrap" }}>完成度</span>
+        <MiniBar pct={pct} color={isComplete?C.green:C.accent}/>
+        <span style={{ fontSize:13, fontWeight:500, fontFamily:"'DM Mono',monospace", whiteSpace:"nowrap", color:isComplete?C.green:C.accentText }}>{pct}%</span>
+      </div>
+
+      {/* Row 5: Sub-counts */}
+      {(hasAva||hasAca||hasGw||hasTmsp) ? (
+        <div style={{ display:"flex", gap:14, flexWrap:"wrap" }}>
+          {hasAva && <div style={{ display:"flex", alignItems:"center", gap:5 }}>
+              <span style={{ width:7,height:7,borderRadius:"50%",background:C.green,flexShrink:0 }}/>
+              <span style={{ fontSize:12,color:C.textLight }}>基礎設定</span>
+              <span style={{ fontSize:12,color:C.green,fontWeight:400,fontFamily:"'DM Mono',monospace" }}>{basicDone}/{BASIC_ITEMS.length}</span>
+            </div>}
+          {(hasAva||hasGw) && <div style={{ display:"flex", alignItems:"center", gap:5 }}>
+              <span style={{ width:7,height:7,borderRadius:"50%",background:C.amber,flexShrink:0 }}/>
+              <span style={{ fontSize:12,color:C.textLight }}>{FAQ_LABEL}</span>
+              <span style={{ fontSize:12,color:C.amber,fontWeight:400,fontFamily:"'DM Mono',monospace" }}>{faqDone}/{hasIptv?FAQ_ITEMS.length:FAQ_ITEMS.length-1}</span>
+            </div>}
+          {hasAca && <div style={{ display:"flex", alignItems:"center", gap:5 }}>
+            <span style={{ width:7,height:7,borderRadius:"50%",background:PRODUCT_COLORS.ACA,flexShrink:0 }}/>
+            <span style={{ fontSize:12,color:C.textLight }}>ACA</span>
+            <span style={{ fontSize:12,color:PRODUCT_COLORS.ACA,fontWeight:400,fontFamily:"'DM Mono',monospace" }}>{acaDone}/1</span>
+          </div>}
+          {hasTmsp && <div style={{ display:"flex", alignItems:"center", gap:5 }}>
+            <span style={{ width:7,height:7,borderRadius:"50%",background:PRODUCT_COLORS.TMSP,flexShrink:0 }}/>
+            <span style={{ fontSize:12,color:C.textLight }}>TMS Pro</span>
+            <span style={{ fontSize:12,color:PRODUCT_COLORS.TMSP,fontWeight:400,fontFamily:"'DM Mono',monospace" }}>{tmspDone}/1</span>
+          </div>}
+          {(hasAva||hasGw) && <div style={{ display:"flex", alignItems:"center", gap:5 }}>
+            <span style={{ width:7,height:7,borderRadius:"50%",background:C.purple,flexShrink:0 }}/>
+            <span style={{ fontSize:12,color:C.textLight }}>第二批</span>
+            <span style={{ fontSize:12,color:C.purple,fontWeight:400,fontFamily:"'DM Mono',monospace" }}>{b2done}/{b2total}</span>
+          </div>}
+        </div>
+      ) : (
+        <div style={{ fontSize:12, color:C.textLight, fontStyle:"italic" }}>未選購 AVA、ACA、GW 或 TMSP，無進度追蹤</div>
+      )}
+    </div>
+  );
+};
+
 const HomePage = ({ projects, onOpen, onDelete, onOpenNotif, meName, healthById = {} }) => {
   const [attnExpanded, setAttnExpanded] = useState(false);
   const [search,        setSearch]        = useState("");
@@ -2029,212 +2240,9 @@ const HomePage = ({ projects, onOpen, onDelete, onOpenNotif, meName, healthById 
                   <div style={{ flex:1, height:1, background:"var(--border)" }}/>
                 </div>
               : null;
-            const pct = calcPct(proj);
-            const { hasAva, hasAca, hasGw, hasTmsp, hasIptv } = getFlags(proj.info.products, proj.info.integrations);
-            const rd = proj.info.region==="其他"?(proj.info.regionOther||"其他"):proj.info.region;
-            const d  = daysUntil(proj.info.launchDate);
-            const isComplete = pct===100, isSoon = d!==null&&d>=0&&d<=30;
-            const health = healthById[proj.id];
-            const nd = [
-              { label:"第一批期限", date:proj.info.batch1Deadline },
-              { label:"第二批期限", date:proj.info.batch2Deadline },
-            ].filter(x=>x.date).map(x=>({ ...x, days:daysUntil(x.date) }))
-             .filter(x=>x.days!==null&&x.days>=0).sort((a,b)=>a.days-b.days)[0]??null;
-
-            const basicDone = hasAva ? BASIC_ITEMS.filter(k => proj.basicChecked[k]).length : 0;
-            const acaDone   = hasAca && proj.basicChecked[ACA_ITEM] ? 1 : 0;
-            const tmspDone  = hasTmsp && proj.basicChecked[TMSP_ITEM] ? 1 : 0;
-            const faqDone   = (hasAva||hasGw) ? Object.entries(proj.faqChecked).filter(([k,v])=>v&&(k!==FAQ_TV_ITEM||hasIptv)).length : 0;
-            const b2done    = (hasAva?BATCH2_ITEMS.filter(it=>proj.batch2Checked[it]).length:0)+(hasGw&&proj.batch2Checked[GW_ITEM]?1:0);
-            const b2total   = (hasAva?BATCH2_ITEMS.length:0)+(hasGw?1:0);
-
             return (
               <Fragment key={proj.id}>{divider}
-              <div className="lg-live"
-                style={{ position:"relative", overflow:"hidden", clipPath:"inset(0px round 12px)",
-                  ...GLASS,
-                  border:"1px solid var(--border)", borderRadius:12,
-                  padding:20, cursor:"pointer",
-                  boxShadow:`var(--shadow-sm), ${RIM}`,
-                  transition:"border-color 0.15s, box-shadow 0.25s, background 0.25s, transform 0.45s cubic-bezier(0.34,1.56,0.64,1)",
-                  animation:"fadeIn 0.2s ease" }}
-                {...kbd(()=>onOpen(proj.id))}
-                onMouseEnter={e=>{
-                  e.currentTarget.style.borderColor="var(--accent-border)";
-                  e.currentTarget.style.boxShadow=`0 10px 28px ${tint(0.14)}, var(--shadow), ${RIM_HOVER}`;
-                  e.currentTarget.style.background=GLASS_BG_HOVER;
-                  const glow = e.currentTarget.querySelector(".card-glow");
-                  if (glow) glow.style.opacity = "1";
-                }}
-                onMouseMove={e=>{
-                  // 毛玻璃光斑跟著滑鼠走＋輕微 3D 傾斜 — 比照 liquid-glass demo 定版的做法，
-                  // 光斑位置/卡片角度都是即時算出來的，不是播放固定動畫，才會感覺像實體玻璃。
-                  const r = e.currentTarget.getBoundingClientRect();
-                  const px = (e.clientX - r.left) / r.width, py = (e.clientY - r.top) / r.height;
-                  const glow = e.currentTarget.querySelector(".card-glow");
-                  if (glow) {
-                    // 深色模式維持原本的白色高光（卡片底色深，白光對比夠）；淺色模式卡片底色
-                    // 本來就接近白色，同樣的白色光斑疊上去幾乎看不出來，所以改用品牌 accent 橘
-                    // （--accent 淺色模式的色號 #E8621A → 232,98,26），色調跟全站 CTA／連結一致，
-                    // 不是另外挑的新顏色。濃度原本 0.4/0.16，Jim 2026-10-02 實測後覺得可以再濃
-                    // 一點，調成 0.5/0.2（白色版本是 0.55/0.22，兩者現在接近，不用再往下調了）。
-                    // 之後還要再調，直接改這兩個數字即可，不用動其他邏輯。
-                    const rgb = isDarkTheme() ? "255,255,255" : "232,98,26";
-                    glow.style.background = `radial-gradient(circle at ${(px*100).toFixed(1)}% ${(py*100).toFixed(1)}%, rgba(${rgb},0.5) 0%, rgba(${rgb},0.2) 30%, transparent 62%)`;
-                  }
-                  // 這些卡片比 demo 的示範卡片大上快一倍寬（minmax(500px,...) vs demo 的 280px），
-                  // 同樣的旋轉角度在更大的面上視覺位移量會放大很多，所以角度要降更低、
-                  // perspective 距離也要拉遠，手感才會跟 demo 一致（而不是同角度套用在更大的卡片上）。
-                  const MAX_TILT = 2;
-                  const rx = (0.5 - py) * MAX_TILT * 2, ry = (px - 0.5) * MAX_TILT * 2;
-                  if (!prefersReducedMotion()) e.currentTarget.style.transform = `translateY(-4px) perspective(1800px) rotateX(${rx.toFixed(2)}deg) rotateY(${ry.toFixed(2)}deg)`;
-                }}
-                onMouseLeave={e=>{
-                  e.currentTarget.style.borderColor="var(--border)";
-                  e.currentTarget.style.boxShadow=`var(--shadow-sm), ${RIM}`;
-                  e.currentTarget.style.background=GLASS_BG;
-                  e.currentTarget.style.transform="translateY(0) perspective(1800px) rotateX(0deg) rotateY(0deg)";
-                  const glow = e.currentTarget.querySelector(".card-glow");
-                  if (glow) glow.style.opacity = "0";
-                }}>
-
-                {/* 毛玻璃聚光光斑。2026-10-02 第二次修正：第一次只在 .card-glow 自己身上同時加
-                    borderRadius + overflow:hidden，想說「裁切跟濾鏡同一個元素上總該有效」，但
-                    Jim 回報深色模式下四角還是看得到——查證後這個假設本身就是錯的：overflow:hidden
-                    只會裁切「這個元素自己的子孫內容」的溢出，並不會回頭裁掉這個元素自己的
-                    filter:blur() 往外暈開的範圍，兩者加在同一個元素上無效，這是 CSS filter
-                    效果的已知限制，不是瀏覽器差異或 bug。真正可靠的做法是標準的「裁切用外層、
-                    濾鏡用內層」兩層結構：外層只負責 overflow:hidden + borderRadius 把形狀裁成
-                    圓角，本身完全不帶 filter；真正套 filter:blur() 的 .card-glow 當內層子元素，
-                    它暈出去的範圍會被外層的裁切邊界擋住，而不是靠自己擋自己。 */}
-                <div style={{ position:"absolute", inset:0, borderRadius:12, overflow:"hidden", pointerEvents:"none" }}>
-                  <div className="card-glow" style={{ position:"absolute", inset:0, pointerEvents:"none",
-                    filter:"blur(22px)", opacity:0, transition:"opacity 0.45s ease", mixBlendMode:"soft-light" }}/>
-                </div>
-
-                {/* Row 1 */}
-                <div style={{ display:"flex", justifyContent:"space-between", alignItems:"flex-start", marginBottom:10 }}>
-                  <div style={{ flex:1, minWidth:0 }}>
-                    <div style={{ display:"flex", alignItems:"center", gap:8, flexWrap:"wrap", marginBottom:3 }}>
-                      <span style={{ fontSize:16, fontWeight:500, color:C.text }}>{proj.info.name||"（未命名）"}</span>
-                      {proj.info.hotelId && <span style={{ fontSize:12, color:C.textLight, fontFamily:"'DM Mono',monospace", background:C.bg, padding:"2px 7px", borderRadius:6 }}>#{proj.info.hotelId}</span>}
-                      {rd && <span style={{ fontSize:12, background:C.accentLight, color:C.accentText, border:`1px solid ${C.accentBorder}`, borderRadius:6, padding:"2px 9px", fontWeight:400 }}>{rd}</span>}
-                      {isComplete  && <span style={{ fontSize:12, background:C.greenLight, color:C.green, border:`1px solid ${C.green}33`, borderRadius:6, padding:"2px 9px", fontWeight:500 }}>✓ 完成</span>}
-                      {!isComplete && health && <HealthBadge health={health}/>}
-                      {!isComplete && isSoon && <span style={{ fontSize:12, background:C.amberLight, color:C.amber, border:`1px solid ${C.amber}33`, borderRadius:6, padding:"2px 8px 2px 6px", fontWeight:500, display:"inline-flex", alignItems:"center", gap:4 }}><Ico name="rocket" size={11} color="var(--amber)"/>即將上線</span>}
-                    </div>
-                    {proj.info.address && <div style={{ display:"flex", alignItems:"center", gap:4, fontSize:12, color:C.textLight, marginTop:2 }}>
-                      <Ico name="pin" size={12} color="var(--text-subtle)"/> {proj.info.address}
-                    </div>}
-                    {!isComplete && health && health.level !== "green" && (
-                      <div style={{ fontSize:12, color:C.textMid, marginTop:4 }}>
-                        {health.reasons[0].text}{health.reasons.length > 1 ? `，另有 ${health.reasons.length - 1} 項` : ""}
-                      </div>
-                    )}
-                  </div>
-                  <button aria-label="移除專案" onClick={async e=>{ e.stopPropagation(); if(await askConfirm({ title:"移除專案", message:`確定要移除「${proj.info.name||"此專案"}」嗎？`, confirmLabel:"移除" })) onDelete(proj.id); }}
-                    style={{ background:"none", border:`1px solid ${C.border}`, borderRadius:8, padding:"4px 9px",
-                      cursor:"pointer", fontSize:13, color:C.textLight, lineHeight:1,
-                      transition:"all 0.15s", fontFamily:"inherit", flexShrink:0, marginLeft:8 }}
-                    className="hv-danger"
-                    title="移除專案"><Ico name="trash" size={14} color="currentColor"/></button>
-                </div>
-
-                {/* Row 2a: Products + PIC */}
-                {(proj.info.products.length>0||proj.info.pic) && (
-                  <div style={{ display:"flex", alignItems:"center", gap:6, marginBottom:6, flexWrap:"wrap" }}>
-                    {proj.info.products.map(p=>(
-                      <span key={p} style={{ fontSize:12, fontWeight:500, color:"var(--text)", background:"transparent", border:"1px solid var(--border-mid)", borderRadius:8, padding:"2px 10px 2px 8px", display:"inline-flex", alignItems:"center", gap:6 }}>
-                        <span aria-hidden="true" style={{ width:7, height:7, borderRadius:"50%", background:PRODUCT_COLORS[p]||C.accent, flexShrink:0 }}/>{p}
-                      </span>
-                    ))}
-                    {proj.info.pic && <span style={{ marginLeft:"auto", fontSize:12, background:C.greenLight, color:C.green, border:`1px solid ${C.green}33`, borderRadius:6, padding:"2px 8px 2px 6px", fontWeight:400, display:"inline-flex", alignItems:"center", gap:4 }}><Ico name="user" size={11} color="var(--green)"/>{proj.info.pic}</span>}
-                  </div>
-                )}
-
-                {/* Row 2b: Integrations + Jira */}
-                {(proj.info.integrations.length>0||proj.info.jiraEpic) && (
-                  <div style={{ display:"flex", alignItems:"center", gap:6, marginBottom:12, flexWrap:"wrap" }}>
-                    {proj.info.integrations.map(intg=>(
-                      <span key={intg} style={{ fontSize:12, fontWeight:400, color:C.textMid, background:C.white, border:`1.5px solid ${C.border}`, borderRadius:8, padding:"2px 10px" }}>{intg}</span>
-                    ))}
-                    {proj.info.jiraEpic && (
-                      <a href={proj.info.jiraEpic} target="_blank" rel="noreferrer" onClick={e=>e.stopPropagation()}
-                        style={{ marginLeft:"auto", display:"inline-flex", alignItems:"center", gap:4, fontSize:12,
-                          color:"#0052cc", textDecoration:"none", fontWeight:400, background:"#e9f0ff",
-                          border:"1px solid #b3c7f7", borderRadius:6, padding:"3px 9px", whiteSpace:"nowrap", flexShrink:0 }}>
-                        <svg width="11" height="11" viewBox="0 0 24 24" fill="#0052cc"><path d="M11.571 11.429L6.857 6.714A6 6 0 0 1 17.143 17l-5.572-5.571zm.858.857L17.143 17A6 6 0 0 1 6.857 6.714l5.572 5.572z"/></svg>
-                        Jira Epic
-                      </a>
-                    )}
-                  </div>
-                )}
-
-                {/* Row 3: Dates */}
-                {(proj.info.launchDate||nd) && (
-                  <div style={{ display:"grid", gridTemplateColumns:nd&&proj.info.launchDate?"1fr 1fr":"1fr", gap:8, marginBottom:14 }}>
-                    {proj.info.launchDate && (
-                      <div style={{ display:"flex", alignItems:"center", gap:6, background:C.bg, borderRadius:8, padding:"7px 12px" }}>
-                        <Ico name="calendar" size={13} color="var(--text-subtle)"/>
-                        <span style={{ fontSize:12, color:C.textMid }}>上線日</span>
-                        <span style={{ fontSize:12, color:C.text, fontWeight:500, fontFamily:"'DM Mono',monospace" }}>{proj.info.launchDate}</span>
-                        {d!==null&&d>=0 && <span style={{ marginLeft:"auto", fontSize:12, fontWeight:400, color:d<=7?C.red:d<=30?C.amber:C.textLight }}>{d===0?"今天":`${d}天後`}</span>}
-                      </div>
-                    )}
-                    {nd && (
-                      <div style={{ display:"flex", alignItems:"center", gap:6,
-                        background:nd.days<=7?"var(--red-subtle)":"var(--green-light)",
-                        border:`1px solid ${nd.days<=7?C.red+"33":C.green+"33"}`,
-                        borderRadius:8, padding:"7px 12px" }}>
-                        <Ico name="calendar" size={13} color={nd.days<=7?C.red:C.green}/>
-                        <span style={{ fontSize:12, color:nd.days<=7?C.red:C.green }}>{nd.label}</span>
-                        <span style={{ fontSize:12, color:C.text, fontWeight:500, fontFamily:"'DM Mono',monospace", marginLeft:2 }}>{nd.date}</span>
-                        <span style={{ marginLeft:"auto", fontSize:12, fontWeight:400, color:nd.days<=7?C.red:C.green }}>{nd.days===0?"今天":`${nd.days}天`}</span>
-                      </div>
-                    )}
-                  </div>
-                )}
-
-                {/* Row 4: Progress */}
-                <div style={{ display:"flex", alignItems:"center", gap:10, marginBottom:10 }}>
-                  <span style={{ fontSize:12, color:C.textMid, whiteSpace:"nowrap" }}>完成度</span>
-                  <MiniBar pct={pct} color={isComplete?C.green:C.accent}/>
-                  <span style={{ fontSize:13, fontWeight:500, fontFamily:"'DM Mono',monospace", whiteSpace:"nowrap", color:isComplete?C.green:C.accentText }}>{pct}%</span>
-                </div>
-
-                {/* Row 5: Sub-counts */}
-                {(hasAva||hasAca||hasGw||hasTmsp) ? (
-                  <div style={{ display:"flex", gap:14, flexWrap:"wrap" }}>
-                    {hasAva && <div style={{ display:"flex", alignItems:"center", gap:5 }}>
-                        <span style={{ width:7,height:7,borderRadius:"50%",background:C.green,flexShrink:0 }}/>
-                        <span style={{ fontSize:12,color:C.textLight }}>基礎設定</span>
-                        <span style={{ fontSize:12,color:C.green,fontWeight:400,fontFamily:"'DM Mono',monospace" }}>{basicDone}/{BASIC_ITEMS.length}</span>
-                      </div>}
-                    {(hasAva||hasGw) && <div style={{ display:"flex", alignItems:"center", gap:5 }}>
-                        <span style={{ width:7,height:7,borderRadius:"50%",background:C.amber,flexShrink:0 }}/>
-                        <span style={{ fontSize:12,color:C.textLight }}>{FAQ_LABEL}</span>
-                        <span style={{ fontSize:12,color:C.amber,fontWeight:400,fontFamily:"'DM Mono',monospace" }}>{faqDone}/{hasIptv?FAQ_ITEMS.length:FAQ_ITEMS.length-1}</span>
-                      </div>}
-                    {hasAca && <div style={{ display:"flex", alignItems:"center", gap:5 }}>
-                      <span style={{ width:7,height:7,borderRadius:"50%",background:PRODUCT_COLORS.ACA,flexShrink:0 }}/>
-                      <span style={{ fontSize:12,color:C.textLight }}>ACA</span>
-                      <span style={{ fontSize:12,color:PRODUCT_COLORS.ACA,fontWeight:400,fontFamily:"'DM Mono',monospace" }}>{acaDone}/1</span>
-                    </div>}
-                    {hasTmsp && <div style={{ display:"flex", alignItems:"center", gap:5 }}>
-                      <span style={{ width:7,height:7,borderRadius:"50%",background:PRODUCT_COLORS.TMSP,flexShrink:0 }}/>
-                      <span style={{ fontSize:12,color:C.textLight }}>TMS Pro</span>
-                      <span style={{ fontSize:12,color:PRODUCT_COLORS.TMSP,fontWeight:400,fontFamily:"'DM Mono',monospace" }}>{tmspDone}/1</span>
-                    </div>}
-                    {(hasAva||hasGw) && <div style={{ display:"flex", alignItems:"center", gap:5 }}>
-                      <span style={{ width:7,height:7,borderRadius:"50%",background:C.purple,flexShrink:0 }}/>
-                      <span style={{ fontSize:12,color:C.textLight }}>第二批</span>
-                      <span style={{ fontSize:12,color:C.purple,fontWeight:400,fontFamily:"'DM Mono',monospace" }}>{b2done}/{b2total}</span>
-                    </div>}
-                  </div>
-                ) : (
-                  <div style={{ fontSize:12, color:C.textLight, fontStyle:"italic" }}>未選購 AVA、ACA、GW 或 TMSP，無進度追蹤</div>
-                )}
-              </div>
+                <ProjectCard proj={proj} health={healthById[proj.id]} onOpen={onOpen} onDelete={onDelete}/>
               </Fragment>
             );
           })}
@@ -2245,6 +2253,39 @@ const HomePage = ({ projects, onOpen, onDelete, onOpenNotif, meName, healthById 
   );
 };
 
+
+
+// ─── 新版首頁（src/home/）共用的元件與常數 ─────────────────────
+// HomePageV2 不 import 這個檔案（避免循環），需要的東西由這裡打包傳進去。
+const homeKit = { Ico, FilterSelect, GLASS, RIM, baseInput, calcPct, PRODUCTS, PIC_OPTIONS, PRODUCT_COLORS, waitingOnLabel, kbd, isDarkTheme, MiniBar };
+// App 和 dev/home-preview.jsx（preview 專用的假資料檢查頁）都用這個元件，確保兩邊畫出來的是同一個首頁。
+// 只 export 元件（不 export 常數），才不會讓這個大檔在開發時失去 Fast Refresh。
+export { HomePage as HomeV1 };
+export function HomeV2({ projects, healthById, meName, onOpen, onDelete, onOpenNotif }) {
+  return (
+    <HomePageV2 meName={meName} projects={projects} healthById={healthById} today={localTodayIso()} kit={homeKit}
+      onOpen={onOpen} onOpenNotif={onOpenNotif}
+      renderCard={(proj) => <ProjectCard proj={proj} health={healthById[proj.id]} onOpen={onOpen} onDelete={onDelete}/>}/>
+  );
+}
+
+// 新舊版首頁切換（header 右上，主題切換旁邊）。2026-12-17 Jim：不分週慢慢換，直接給切換。
+export const UiVersionToggle = ({ ui, setUi }) => (
+  <div role="group" aria-label="首頁版本" style={{ display:"flex", alignItems:"center", background:"var(--surface-raised)",
+    border:"1px solid var(--border)", borderRadius:8, padding:3, gap:2, height:36 }}>
+    {[["new","新版"],["old","舊版"]].map(([value, label]) => {
+      const active = ui === value;
+      return (
+        <button key={value} onClick={() => setUi(value)} aria-pressed={active} title={value==="new" ? "新版首頁" : "舊版首頁"}
+          style={{ padding:"0 10px", height:28, borderRadius:6, border:"none", fontFamily:"inherit", cursor:"pointer",
+            background: active ? "var(--surface)" : "transparent", color: active ? "var(--text)" : "var(--text-subtle)",
+            fontSize:12, fontWeight: active ? 600 : 400, boxShadow: active ? "var(--shadow-sm)" : "none", transition:"all 0.12s" }}>
+          {label}
+        </button>
+      );
+    })}
+  </div>
+);
 
 // ─── AI Chat ──────────────────────────────────────────────────
 const GEMINI_API_KEY = import.meta.env.VITE_GEMINI_API_KEY ?? "";
@@ -5258,6 +5299,7 @@ const CommandPalette = ({ projects, meName, onOpenProject, onGoPage, onClose }) 
 // ─── Root ─────────────────────────────────────────────────────
 export default function App() {
   const [page,     setPage]     = useState("home");
+  const [uiVersion, setUiVersion] = useUiVersion(); // 新舊版首頁＋背景，存在 localStorage
   const [view,     setView]     = useState("home");
   // 通知設定面板放在 App 層（跟 AiPanel 同層）：主頁和專案頁都能開，且不會被各頁面的玻璃元素（backdrop-filter）困住。
   // notifVersion：面板關閉時 +1，專案頁據此重新讀取「是否已啟用 Email 提醒」。
@@ -5602,6 +5644,9 @@ export default function App() {
             </div>
             <div style={{ display:"flex", alignItems:"center", gap:8 }}>
               <div style={{ height:36, display:"flex", alignItems:"center" }}>
+                <UiVersionToggle ui={uiVersion} setUi={setUiVersion}/>
+              </div>
+              <div style={{ height:36, display:"flex", alignItems:"center" }}>
                 <ThemeToggle theme={theme} setTheme={setTheme}/>
               </div>
               {/* Bell: in-app notifications */}
@@ -5782,6 +5827,8 @@ export default function App() {
           ? <OverviewPage projects={projects} healthById={healthById} meName={profile?.display_name || ""} onOpenSchedule={(projectId) => handleOpen(projectId, 4)}/>
         : page==="calendar"
           ? <CalendarPage projects={projects} allTasks={allTasks} accessToken={session?.access_token} onOpenSchedule={(projectId) => handleOpen(projectId, 4)}/>
+          : uiVersion === "new"
+          ? <HomeV2 meName={profile?.display_name || ""} projects={projects} healthById={healthById} onOpen={handleOpen} onDelete={handleDelete} onOpenNotif={()=>setShowNotif(true)}/>
           : <HomePage meName={profile?.display_name || ""} projects={projects} healthById={healthById} onNew={handleNew} onOpen={handleOpen} onDelete={handleDelete} allPics={allPics} onOpenNotif={()=>setShowNotif(true)}/>
       }
     </div>
