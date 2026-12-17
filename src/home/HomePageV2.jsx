@@ -185,6 +185,7 @@ export default function HomePageV2({ projects, healthById = {}, meName, onOpen, 
     return { text: d === 0 ? "今天" : `${d} 天後`, fg: d <= 3 ? "var(--amber)" : "var(--text-mid)", bg: d <= 3 ? "var(--amber-subtle)" : "var(--surface-raised)" };
   };
   const NEED_LIMIT = 7;
+  const NEED_ROW_H = 34; // 一列高度（padding 7×2 + 13px 字行高 + 1px 間距）
 
   const groupRow = (mine) => (
     <span style={{ fontSize: 12, fontWeight: 500, color: "var(--text-canvas)" }}>{mine ? `我負責的（${mineCount}）` : `其他人的專案（${filtered.length - mineCount}）`}</span>
@@ -225,7 +226,9 @@ export default function HomePageV2({ projects, healthById = {}, meName, onOpen, 
           {needs.length === 0 ? (
             <div style={{ fontSize: 13, color: "var(--text-subtle)", padding: "10px 4px" }}>目前沒有紅黃燈，也沒有 7 天內到期的項目。</div>
           ) : (
-            <div style={{ display: "flex", flexDirection: "column", gap: 1 }}>
+            <div style={{ display: "flex", flexDirection: "column" }}>
+            {/* 展開後在卡片內捲動，卡片高度不變（Jim 12-17：兩張卡同高，地球大小不跟著變） */}
+            <div style={{ display: "flex", flexDirection: "column", gap: 1, ...(needExpanded ? { maxHeight: NEED_LIMIT * NEED_ROW_H, overflowY: "auto", overscrollBehavior: "contain" } : null) }}>
               {(needExpanded ? needs : needs.slice(0, NEED_LIMIT)).map((it, i) => {
                 const c = chip(it);
                 return (
@@ -240,6 +243,7 @@ export default function HomePageV2({ projects, healthById = {}, meName, onOpen, 
                   </button>
                 );
               })}
+            </div>
               {needs.length > NEED_LIMIT && (
                 <button onClick={() => setNeedExpanded((v) => !v)}
                   style={{ alignSelf: "flex-start", marginTop: 4, padding: "4px 8px", background: "none", border: "none", cursor: "pointer", fontFamily: "inherit", fontSize: 12, color: "var(--accent-text)" }}>

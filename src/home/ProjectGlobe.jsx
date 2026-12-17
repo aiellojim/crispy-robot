@@ -84,7 +84,8 @@ export default function ProjectGlobe({ regions, dark, onRegion, height = 220 }) 
     }
     renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
     box.appendChild(renderer.domElement);
-    renderer.domElement.style.display = "block";
+    // 畫布絕對定位：不撐開外框，卡片變矮時才收得回去（Jim 12-17：切換我的／全部後卡片不收合）
+    Object.assign(renderer.domElement.style, { display: "block", position: "absolute", top: "0", left: "0" });
     renderer.domElement.style.cursor = "grab";
 
     const scene = new THREE.Scene();
