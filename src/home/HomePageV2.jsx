@@ -30,6 +30,7 @@ const CSS = `
     .hv2-kpi { grid-template-columns:repeat(2,minmax(0,1fr)); }
     .hv2-pad { padding:16px 14px 72px; }
     .hv2-hide-sm { display:none; }
+    .hv2-name { max-width:40vw !important; }
   }
 `;
 
@@ -360,7 +361,7 @@ export default function HomePageV2({ projects, healthById = {}, meName, onOpen, 
                   <Fragment key={proj.id}>
                     {group && <tr><td colSpan={COLS.length} style={{ padding: "10px 12px 4px" }}>{groupRow(mine)}</td></tr>}
                     <tr className="hv2-tr" {...kbd(() => onOpen(proj.id), "link")}>
-                      <td style={{ padding: "9px 12px", borderBottom: "1px solid var(--border)", maxWidth: 280 }}>
+                      <td className="hv2-name" style={{ padding: "9px 12px", borderBottom: "1px solid var(--border)", maxWidth: 280 }}>
                         <div style={{ fontWeight: 500, color: "var(--text)", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{proj.info.name || "（未命名）"}</div>
                         {lv && lv !== "green" && h?.reasons?.[0] && <div style={{ fontSize: 12, color: "var(--text-mid)", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{h.reasons[0].text}{h.reasons.length > 1 ? `，另有 ${h.reasons.length - 1} 項` : ""}</div>}
                       </td>
