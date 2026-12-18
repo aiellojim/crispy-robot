@@ -572,6 +572,14 @@ migration 檔裡，是透過 Supabase MCP／Dashboard 直接建的，本 repo �
 - 資料存新表 `aca_variant_values`（`project_id`、`key`、`value`、`updated_at`，主鍵 `(project_id, key)`），一格一列：`chk:<outlet>:<item>`（'1'＝已勾、空字串＝未勾）、`max:<outlet>`（數字字串）。**刻意不用單一 jsonb 欄位**：五個 outlet 會在各自的瀏覽器開同一份表單，整包覆寫會讓後存檔的人蓋掉別人剛勾的項目；表單只 upsert 有變動的那幾格。別的 outlet 的異動要重新整理才看得到（沒有 realtime），但不會被蓋掉。
 - RLS 比照其他表單表：`anon: edit via link`＋`staff: full access`。Migration：`supabase/migrations/20261215_aca_variant.sql`（已 apply）。
 - **新增規格**：dashboard `ACA_VARIANTS` 加一筆、ACA 表單加同代碼的判斷（`isMhrFb()` 這類函式與 `NAV_ITEMS` 的 `variant` 欄位）；只有新增儲存欄位時才需要動資料庫。**既有專案的值需手動設定**：`update projects set aca_variant='mhr_fb' where id='…';`。
+- **`xinglian`（興聯科技，2026-12-18）**：多一個 **Caller Verification**（來電者身份驗證）分頁，緊接在 Transfer Scenarios 後面（`NAV_ITEMS` 的 `variant:'xinglian'` 項目，與方案無關）。興聯的 ACA 在特定情境要先連 OpenHub MCP 查顧客資料驗證來電者，這個分頁記錄「哪些情境、查什麼」。
+  - 資料存新表 `aca_verification_rules`（`id`、`project_id`、`sort_order`、`scenario`、`query`、`note`；三個文字欄都是自由文字），可重複列表，用 `diffRepeater()` 同步，RLS 與其他 `aca_*` 表相同。Migration：`supabase/migrations/20261218_aca_verification_rules.sql`（已 apply）。
+  - **為什麼是新表、不用 `aca_variant_values`**：這是「使用者自己加列、每列多個欄位」的清單，key/value 一格一列的設計放不下。**為什麼不放進 `aca_transfer_scenarios`**：需要驗證的情境包括 agent 自己回答的情境（不是轉接也不是開單），不屬於 Transfer Scenarios；而且那張表的 `handling` 有 check constraint、部門／分機／Email 欄位對驗證規則沒意義。
+  - `scenario` 欄不是外鍵：輸入框用 `<datalist>` 帶出 Transfer Scenarios 已有的情境名稱當建議，不強制（比照轉接情境的部門欄）。
+  - 表單**只在 `aca_variant = 'xinglian'` 才查／寫這張表**（先讀到規格才查，放在第一輪 `Promise.all` 之後），其他專案完全不碰，所以表缺失也不會影響標準與 MHR 專案。Excel 匯出多 `Caller Verification` sheet（只有 xinglian）。
+  - 欄位刻意維持最少：驗證比對哪些欄位、失敗怎麼處理等規格 12/28 的 OpenHub 規格討論之後才會定，之後加欄位只要一句 `alter table`。
+  - 興聯的開單（寫入試算表或 alert email）**沿用 Transfer Scenarios 的 `auto_ticket`**，不在這個分頁；目的地（試算表或 email 二選一）是專案層級，等實作方式確定後再決定表單是否需要收。
+  - **既有興聯專案需手動設定**：`update projects set aca_variant='xinglian' where id='d9f331b0-f98a-4d04-8c4b-3796c73d6107';`（或在 dashboard 專案資訊的「表單規格」下拉選「興聯科技」）。
 
 ### SiteChat 規格變體 — 表單端（2026-11-03 補充）
 - 天成飯店集團（代碼 `cosmos`）的實際規格取自 eb-console Settings > Layout & Size > Individual sizes（Desktop：launcher 120／welcome 120／header 32／card 90／message 100 px；Mobile：launcher 90，其餘沿用 Desktop）。
