@@ -343,3 +343,13 @@
 - 作法：不再用瀏覽器列印視窗。`exportFile.js` 的 `downloadPdf`：每頁 SVG → canvas → JPEG（2 倍，3174×2246）→ 純函式 `buildPdf` 組成最小 PDF（每頁一張圖，鋪滿 A4 橫向 841.89×595.28pt，Info 帶 UTF-16BE 標題）→ 直接下載。沒有新增套件。`printPdf`／`printHtml` 已移除。
 - 取捨：頁面是圖片，PDF 內文字無法選取、複製；版面縮到 A4 後主要文字約 6.4pt（A3 約 9pt），箭頭與細線也更細。要向量文字或 A3，需要另外做（例如 Chrome 列印），目前沒做。紙張大小集中在 `PDF_PAGE`。
 - 驗證：`npm test` 165 通過（新增 `buildPdf` 3 項：A4 尺寸與頁數、xref 位移、JPEG 原樣嵌入）；用 Chromium 跑真實流程（假資料 61 列 → 3 頁），`pdfinfo` 與 `pypdf` 都回報 3 頁、A4（841.89×595.28）、標題正常，150dpi 放大文字與長條清楚。**尚未驗證**：真實 Safari 的 canvas → JPEG 與下載（邏輯與既有 PNG 匯出相同的路徑）、真實專案資料的版面。
+
+## 時間軸高亮：點表頭的日／週／月（2026-12-18，Jim 要求）
+
+目的：一眼看出「某一天／某一週／某個月」有哪些項目在進行。今日紅線保留（高亮底色在 bar 底下、紅線在最上層）。
+
+- 操作：表頭下層的格子點一下＝高亮該欄（日縮放 → 單日；週、月縮放 → 該週，7 天）；表頭上層的月份點一下＝高亮整個月（所有縮放都可點）。再點同一格、或按 legend 旁「高亮 … ✕」取消。切縮放後高亮保留（存的是日索引範圍，與縮放無關）；換專案自動取消。
+- 呈現：被點的表頭格換 `--accent-light` 底＋下緣 accent 線；內容區整欄鋪 `--accent` 12% 的底色與左右細線（pointer-events: none，不影響拖曳）。legend 列顯示「高亮 1/4 – 1/10 · N 個項目進行中」，N 不含階段（匯總列）與專案資訊的日期。
+- 程式：`layout.js` 新增純函式 `sameSpan`／`overlapsSpan`／`spanLabel`（`layout.test.js` 加 3 項測試）；`SchedulePage.jsx` 的 `hlSel` state、`toggleHl`、表頭 onClick、body 的 band。
+- 驗證：168 項測試、eslint、vite build；以合成資料在 Chromium 實測（點週／月／日、再點取消、切縮放保留、淺色與深色主題）。
+- 未做：多選／Shift 拉範圍、非進行中項目淡化、Esc 取消（`useEsc` 是共用堆疊，未接）。

@@ -8,7 +8,7 @@ import { useState, useEffect, useMemo, useRef } from "react";
 import { createPortal } from "react-dom";
 import { buildCalendar, workdaysBetween, toDayNumber } from "./dates.js";
 import { normalizeTask, buildRows, statusOf, projectDateItems } from "./tree.js";
-import { ZOOMS, computeRange, dayIndex, monthSegments, weekTicks, uncoveredYears, localTodayIso } from "./layout.js";
+import { ZOOMS, computeRange, dayIndex, monthSegments, weekTicks, uncoveredYears, localTodayIso, sameSpan, overlapsSpan, spanLabel } from "./layout.js";
 import { normalizeDep, evaluateDeps, diffDeps, downstreamIds } from "./graph.js";
 import { planCascade } from "./cascade.js";
 import { impactOf } from "./impact.js";
@@ -53,6 +53,14 @@ export default function SchedulePage({ db, projectId, region, info, tasks, glass
   const impactId = impactSel.key === projectId ? impactSel.id : null;
   const [impactOpen, setImpactOpen] = useState(false); // 摘要列的延後清單：每次重新選取都先收合
   const setImpactId = (id) => { setImpactSel({ key: projectId, id }); setImpactOpen(false); };
+  // 時間軸高亮：點表頭的日／週／月，整欄換底色，看那段時間有哪些項目在進行；再點同一格取消，換專案時自動取消
+  const [hlSel, setHlSel] = useState({ key: "", span: null });
+  const hl = hlSel.key === projectId ? hlSel.span : null;
+  const toggleHl = (unit, from, len) => setHlSel((s) => {
+    const span = { unit, from, len };
+    return { key: projectId, span: s.key === projectId && sameSpan(s.span, span) ? null : span };
+  });
+  const hlOn = (unit, from) => hl?.unit === unit && hl.from === from;
   const [exporting, setExporting] = useState(false);
   const [applyingTpl, setApplyingTpl] = useState(false); // 套用標準範本視窗（3b）
   const calKey = `${region || ""}|${projectId}`;
@@ -178,6 +186,11 @@ export default function SchedulePage({ db, projectId, region, info, tasks, glass
     return m;
   }, [depEval]);
 
+  // 高亮期間內有幾個項目在進行（階段與專案日期是匯總／唯讀列，不算）
+  const hlCount = useMemo(
+    () => (hl ? itemRows.filter(({ row }) => !row.item.derived && row.item.kind !== "phase" && overlapsSpan(range, row.start, row.end, hl)).length : 0),
+    [hl, itemRows, range],
+  );
   const impact = useMemo(
     () => (impactId && dep.status === "ready" ? impactOf({ id: impactId, items, deps: depRows, cal: calendar, today }) : null),
     [impactId, dep.status, items, depRows, calendar, today],
@@ -624,9 +637,11 @@ export default function SchedulePage({ db, projectId, region, info, tasks, glass
   const header = (
     <div style={{ position: "relative", height: HEAD_H * 2, borderBottom: "1px solid var(--border)" }}>
       {months.map((m) => (
-        <div key={m.key} style={{ position: "absolute", left: m.from * px, width: m.len * px, top: 0, height: HEAD_H, boxSizing: "border-box",
+        <div key={m.key} onClick={() => toggleHl("month", m.from, m.len)} title={`${m.label}：點一下高亮整個月（再點取消）`}
+          style={{ position: "absolute", left: m.from * px, width: m.len * px, top: 0, height: HEAD_H, boxSizing: "border-box", cursor: "pointer",
           borderLeft: "1px solid var(--border)", display: "flex", alignItems: "center", fontSize: 11, fontWeight: 500,
-          color: "var(--text-mid)", whiteSpace: "nowrap", overflow: "clip" }}>
+          background: hlOn("month", m.from) ? "var(--accent-light)" : "transparent", boxShadow: hlOn("month", m.from) ? "inset 0 -2px 0 var(--accent)" : "none",
+          color: hlOn("month", m.from) ? "var(--accent)" : "var(--text-mid)", whiteSpace: "nowrap", overflow: "clip" }}>
           {/* 月份標籤 sticky：橫向捲動時停在左側欄右邊；overflow:clip 不建立捲動容器，sticky 仍有效，也避免標籤蓋到下一個月 */}
           {m.len * px >= 60 && <span style={{ position: "sticky", left: LEFT_W + 6, paddingLeft: 6 }}>{m.label}</span>}
         </div>
@@ -638,20 +653,24 @@ export default function SchedulePage({ db, projectId, region, info, tasks, glass
             const off = !calendar.isWorkdayN(n);
             const hol = holidayNames.get(iso);
             const isToday = i === todayIdx;
+            const sel = hlOn("day", i);
             return (
-              <div key={i} title={hol ? `${iso} ${hol}` : iso}
-                style={{ position: "absolute", left: i * px, width: px, top: HEAD_H, height: HEAD_H, boxSizing: "border-box", display: "flex",
+              <div key={i} onClick={() => toggleHl("day", i, 1)} title={`${hol ? `${iso} ${hol}` : iso}（點一下高亮這一天，再點取消）`}
+                style={{ position: "absolute", left: i * px, width: px, top: HEAD_H, height: HEAD_H, boxSizing: "border-box", display: "flex", cursor: "pointer",
                   alignItems: "center", justifyContent: "center", gap: 2, fontSize: 11, fontFamily: mono,
-                  background: isToday ? "var(--red)" : "transparent",
-                  color: isToday ? "#fff" : hol ? "var(--red)" : off ? "var(--text-subtle)" : "var(--text-mid)" }}>
+                  background: isToday ? "var(--red)" : sel ? "var(--accent-light)" : "transparent",
+                  boxShadow: sel ? "inset 0 -2px 0 var(--accent)" : "none",
+                  color: isToday ? "#fff" : sel ? "var(--accent)" : hol ? "var(--red)" : off ? "var(--text-subtle)" : "var(--text-mid)" }}>
                 {+iso.slice(8, 10)}<span style={{ fontSize: 9, opacity: 0.7 }}>{WEEKDAY[new Date(n * 86400000).getUTCDay()]}</span>
               </div>
             );
           })
         : ticks.map((t) => (
-            <div key={t.idx} style={{ position: "absolute", left: t.idx * px, width: 7 * px, top: HEAD_H, height: HEAD_H, boxSizing: "border-box",
+            <div key={t.idx} onClick={() => toggleHl("week", t.idx, 7)} title={`${t.iso} 起的一週：點一下高亮（再點取消）`}
+              style={{ position: "absolute", left: t.idx * px, width: 7 * px, top: HEAD_H, height: HEAD_H, boxSizing: "border-box", cursor: "pointer",
               borderLeft: "1px solid var(--border)", padding: "0 4px", display: "flex", alignItems: "center", fontSize: 10,
-              fontFamily: mono, color: "var(--text-subtle)", whiteSpace: "nowrap", overflow: "hidden" }}>{zoom === "week" ? t.label : t.short}</div>
+              background: hlOn("week", t.idx) ? "var(--accent-light)" : "transparent", boxShadow: hlOn("week", t.idx) ? "inset 0 -2px 0 var(--accent)" : "none",
+              fontFamily: mono, color: hlOn("week", t.idx) ? "var(--accent)" : "var(--text-subtle)", whiteSpace: "nowrap", overflow: "hidden" }}>{zoom === "week" ? t.label : t.short}</div>
           ))}
       {zoom !== "day" && (
         <div style={{ position: "absolute", left: todayIdx * px + px / 2 - 4, bottom: 0, width: 0, height: 0,
@@ -781,6 +800,10 @@ export default function SchedulePage({ db, projectId, region, info, tasks, glass
         <div key={i} style={{ position: "absolute", left: 0, right: 0, top: x.y, height: x.h, boxSizing: "border-box",
           borderBottom: "1px solid var(--border)", background: x.type === "group" ? "var(--surface-raised)" : "transparent", opacity: x.type === "group" ? 0.7 : 1 }}/>
       ))}
+      {hl && (
+        <div aria-hidden="true" style={{ position: "absolute", left: hl.from * px, width: hl.len * px, top: 0, bottom: 0, pointerEvents: "none",
+          background: "var(--accent)", opacity: 0.12, boxShadow: "inset 1px 0 0 var(--accent), inset -1px 0 0 var(--accent)" }}/>
+      )}
       {arrows.length > 0 && (
         <svg width={totalW} height={bodyH} aria-hidden="true" style={{ position: "absolute", left: 0, top: 0, pointerEvents: "none", zIndex: 2, overflow: "visible" }}>{arrows}</svg>
       )}
@@ -804,7 +827,7 @@ export default function SchedulePage({ db, projectId, region, info, tasks, glass
         <div>
           <h2 style={{ fontSize: 20, fontWeight: 500, color: "var(--text)", margin: "0 0 4px" }}>時程</h2>
           <p style={{ fontSize: 13, color: "var(--text-canvas)", margin: 0 }}>
-            點一下編輯，拖曳移動、拖兩端調整長度；專案資訊的日期為唯讀
+            點一下編輯，拖曳移動、拖兩端調整長度；專案資訊的日期為唯讀；點表頭的日／週／月可高亮該期間
             {regionLabel && <span> · 工作日曆：{regionLabel}</span>}
           </p>
           {bl.status === "ready" && (bl.template || bl.latest) && (
@@ -926,6 +949,14 @@ export default function SchedulePage({ db, projectId, region, info, tasks, glass
           {impact && impact.moves.length > 0 && legendItem(<span style={{ width: 18, height: 8, border: "1.5px dashed var(--accent)", background: "var(--accent-light)", borderRadius: 3, display: "inline-block", boxSizing: "border-box" }}/>, "假設今天完成後的預計位置")}
           {showShade && legendItem(<span style={{ width: 14, height: 10, background: "var(--text)", opacity: 0.1, display: "inline-block", borderRadius: 2 }}/>, "週末／假日")}
           {legendItem(<span style={{ width: 2, height: 12, background: "var(--red)", display: "inline-block" }}/>, "今天")}
+          {hl && (
+            <span style={{ display: "inline-flex", alignItems: "center", gap: 8, fontSize: 11, color: "var(--accent)", background: "var(--accent-light)",
+              border: "1px solid var(--accent)", borderRadius: 12, padding: "2px 4px 2px 10px" }}>
+              高亮 {spanLabel(range, hl)} · {hlCount} 個項目進行中
+              <button onClick={() => setHlSel({ key: projectId, span: null })} aria-label="取消高亮"
+                style={{ border: "none", background: "transparent", color: "var(--accent)", cursor: "pointer", fontSize: 12, lineHeight: 1, padding: "2px 6px", fontFamily: "inherit" }}>✕</button>
+            </span>
+          )}
         </div>
       )}
       {toast && createPortal(
