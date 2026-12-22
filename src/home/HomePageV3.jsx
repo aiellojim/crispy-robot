@@ -170,7 +170,8 @@ export default function HomePageV3({ projects, healthById = {}, meName, onOpen, 
   const card = (p) => {
     const pct = calcPct(p), h = healthById[p.id], done = pct === 100, sections = sectionStats(p), d = daysBetween(today, p.info.launchDate);
     const due = [["第一批期限", p.info.batch1Deadline], ["第二批期限", p.info.batch2Deadline]].map(([l, x]) => [l, x, daysBetween(today, x)]).filter((x) => x[2] !== null);
-    const nd = done ? null : due.find((x) => x[2] < 0) || due.sort((a, b) => a[2] - b[2])[0];
+    const launched = d !== null && d < 0;
+    const nd = done || launched ? null : due.find((x) => x[2] < 0) || due.sort((a, b) => a[2] - b[2])[0];
     const why = !done && h && h.level !== "green" ? h.reasons[0].text + (h.reasons.length > 1 ? `，另有 ${h.reasons.length - 1} 項` : "") : "";
     return (
       <article className="pn cd" {...kbd(() => onOpen(p.id), "link")} aria-label={p.info.name || "未命名專案"}>
@@ -181,8 +182,8 @@ export default function HomePageV3({ projects, healthById = {}, meName, onOpen, 
         <div className="mut cut" style={{ fontSize: 12, marginTop: 2 }} title={p.info.address || undefined}>{[regionOf(p), p.info.pic, p.info.address].filter(Boolean).join(" · ") || "\u00a0"}</div>
         <div className="cut" style={{ marginTop: 8, color: why ? LV[h.level].fg : undefined }} title={why || undefined}>{why || "\u00a0"}</div>
         <div className="dt">
-          <div><span className="mut">上線日</span>{p.info.launchDate ? <><b style={{ fontWeight: 600 }}>{md(p.info.launchDate)}</b> <small className="mut" style={{ fontSize: 12 }}>{done && d < 0 ? p.info.launchDate.slice(0, 4) : inDays(d)}</small></> : <span className="sub" style={{ fontSize: 13 }}>未定</span>}</div>
-          <div><span className="mut">{nd ? nd[0] : "批次期限"}</span>{nd ? <><b style={{ fontWeight: 600 }}>{md(nd[1])}</b> <small style={{ fontSize: 12, color: nd[2] < 0 ? "var(--red)" : "var(--text-mid)" }}>{inDays(nd[2])}</small></> : <span className="sub" style={{ fontSize: 13 }}>{done ? "資料已齊" : "未定"}</span>}</div>
+          <div><span className="mut">上線日</span>{p.info.launchDate ? <><b style={{ fontWeight: 600 }}>{md(p.info.launchDate)}</b> <small className="mut" style={{ fontSize: 12 }}>{launched ? p.info.launchDate.slice(0, 4) : inDays(d)}</small></> : <span className="sub" style={{ fontSize: 13 }}>未定</span>}</div>
+          <div><span className="mut">{nd ? nd[0] : "批次期限"}</span>{nd ? <><b style={{ fontWeight: 600 }}>{md(nd[1])}</b> <small style={{ fontSize: 12, color: nd[2] < 0 ? "var(--red)" : "var(--text-mid)" }}>{inDays(nd[2])}</small></> : <span className="sub" style={{ fontSize: 13 }}>{done ? "資料已齊" : launched ? "已上線" : "未定"}</span>}</div>
         </div>
         {sections.length ? <Progress sections={sections} pct={pct}/> : <span className="sub">此產品不追蹤資料進度</span>}
         <div className="mut" style={{ fontSize: 12, marginTop: 6, minHeight: 18 }}>{sections.map((s) => <span key={s.label} style={{ marginRight: 12, whiteSpace: "nowrap" }}>{s.label} {s.done}/{s.total}</span>)}</div>

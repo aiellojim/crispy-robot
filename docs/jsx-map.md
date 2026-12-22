@@ -93,3 +93,6 @@
 - 地球：一節柱子＝一個專案，顏色＝該專案健康度；日夜面依現在時間；只在轉動／換主題／改資料時重畫。
 - 背景：`public/canvas/terrain-{light,dark}.webp`，由 `dev/terrain-render.html` 算 3D 地形輸出，執行時不佔 GPU。
 - 卡片的分段進度來自巨檔 `sectionStats()`，分母規則必須跟 `calcTotal` 一致。
+- `src/useSaveQueue.js`（2026-12-22）：自動存檔佇列。右上角「已儲存／未儲存」是資料庫的真實結果；失敗保留內容並自動重試。**checklist 與專案欄位一律經過它寫入，不要另外直接呼叫 `update_check_item`。**
+- `src/route.js`（2026-12-22）：網址 `?project=<id>&tab=<0-5>`／`?page=calendar|overview` ↔ 畫面，讓上一頁、重新整理、貼連結都可用。
+- 頁首的 `.ah-*` class（`GLOBAL_CSS`）：列表頁與專案頁共用的窄螢幕規則。

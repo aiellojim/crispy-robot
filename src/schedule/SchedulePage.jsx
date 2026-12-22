@@ -26,7 +26,7 @@ import { CTA_CLASS } from "../glassFx.js";
 const ROW_H = 38;
 const GROUP_H = 28;
 const HEAD_H = 24; // 表頭每一層的高度，共兩層
-const LEFT_W = 420;
+const LEFT_WIDE = 420, LEFT_NARROW = 148; // 手機：左欄只留名稱，不然整個畫面都被左欄蓋住、看不到時間軸
 const COL_DATE = 124;
 const COL_WD = 40;
 const WEEKDAY = ["日", "一", "二", "三", "四", "五", "六"];
@@ -45,6 +45,13 @@ const mono = "'DM Mono',monospace";
 const noopHook = () => {};
 
 export default function SchedulePage({ db, projectId, region, info, tasks, glass, onTasksChange, confirm, useEsc = noopHook }) {
+  const [narrow, setNarrow] = useState(() => window.matchMedia("(max-width: 760px)").matches);
+  useEffect(() => {
+    const mq = window.matchMedia("(max-width: 760px)"), f = () => setNarrow(mq.matches);
+    mq.addEventListener("change", f);
+    return () => mq.removeEventListener("change", f);
+  }, []);
+  const LEFT_W = narrow ? LEFT_NARROW : LEFT_WIDE, leftCols = narrow ? "minmax(0,1fr)" : `1fr ${COL_DATE}px ${COL_WD}px`;
   const [zoom, setZoom] = useState("week");
   const [editor, setEditor] = useState(null); // { mode: "new" | "edit", form }
   const [hoverId, setHoverId] = useState(null);
@@ -560,9 +567,9 @@ export default function SchedulePage({ db, projectId, region, info, tasks, glass
 
   // ── 左側欄 ──
   const leftHead = (
-    <div style={{ height: HEAD_H * 2, display: "grid", gridTemplateColumns: `1fr ${COL_DATE}px ${COL_WD}px`, alignItems: "end",
+    <div style={{ height: HEAD_H * 2, display: "grid", gridTemplateColumns: leftCols, alignItems: "end",
       padding: "0 10px 5px", borderBottom: "1px solid var(--border)", fontSize: 11, color: "var(--text-subtle)", fontWeight: 400 }}>
-      <span>名稱</span><span>日期</span><span style={{ textAlign: "right" }} title="工作日數（含起訖日）">工日</span>
+      <span>名稱</span>{!narrow && <><span>日期</span><span style={{ textAlign: "right" }} title="工作日數（含起訖日）">工日</span></>}
     </div>
   );
   const leftRows = model.map((x, i) => {
@@ -582,7 +589,7 @@ export default function SchedulePage({ db, projectId, region, info, tasks, glass
         onClick={it.derived ? undefined : () => openEdit(it.id)}
         onKeyDown={it.derived ? undefined : (e) => { if (e.key === "Enter") openEdit(it.id); }}
         onMouseEnter={it.derived ? undefined : () => setHoverId(it.id)} onMouseLeave={it.derived ? undefined : () => setHoverId(null)}
-        style={{ height: x.h, display: "grid", gridTemplateColumns: `1fr ${COL_DATE}px ${COL_WD}px`, alignItems: "center",
+        style={{ height: x.h, display: "grid", gridTemplateColumns: leftCols, alignItems: "center",
           padding: "0 10px", borderBottom: "1px solid var(--border)", fontSize: 13, boxSizing: "border-box",
           cursor: it.derived ? "default" : "pointer", opacity: impact && !impact.members.has(it.id) ? 0.4 : 1,
           background: hoverId === it.id ? "var(--row-hover)" : impact?.members.has(it.id) ? "var(--accent-light)" : "transparent" }}>
@@ -591,14 +598,14 @@ export default function SchedulePage({ db, projectId, region, info, tasks, glass
           <span style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", minWidth: 0,
             color: "var(--text)", fontWeight: it.kind === "phase" ? 500 : 400, opacity: dim ? 0.55 : 1,
             textDecoration: dim ? "line-through" : "none" }}>{it.name}</span>
-          {!it.derived && !it.isInternal && (
+          {!narrow && !it.derived && !it.isInternal && (
             <span style={{ fontSize: 10, flexShrink: 0, padding: "1px 6px", borderRadius: 10, background: "var(--accent-light)", color: "var(--accent-text)" }}>客戶可見</span>
           )}
-          {it.pic && <span style={{ fontSize: 10, flexShrink: 0, color: "var(--text-subtle)" }}>{it.pic}</span>}
+          {!narrow && it.pic && <span style={{ fontSize: 10, flexShrink: 0, color: "var(--text-subtle)" }}>{it.pic}</span>}
           {impactMove.has(it.id) && (
             <span style={{ fontSize: 10, flexShrink: 0, padding: "1px 6px", borderRadius: 10, background: "var(--accent)", color: "var(--on-accent)", fontFamily: mono }}>+{impactMove.get(it.id).shiftWd}</span>
           )}
-          {violatedBySucc.has(it.id) && (
+          {!narrow && violatedBySucc.has(it.id) && (
             <span style={{ fontSize: 10, flexShrink: 0, padding: "1px 6px", borderRadius: 10, background: "var(--red-light)", color: "var(--red)" }}
               title={violatedBySucc.get(it.id).map((e) => `起日早於前置任務「${itemName.get(e.dep.pred) ?? ""}」完成後的最早可開始日 ${e.earliest}（早了 ${e.slipWd} 個工作日）`).join("\n")}>早於前置</span>
           )}
@@ -620,11 +627,11 @@ export default function SchedulePage({ db, projectId, region, info, tasks, glass
             );
           })()}
         </div>
-        <span style={{ fontFamily: mono, fontSize: 11, color: row.start ? "var(--text-mid)" : "var(--text-subtle)", whiteSpace: "nowrap" }}
+        {!narrow && <><span style={{ fontFamily: mono, fontSize: 11, color: row.start ? "var(--text-mid)" : "var(--text-subtle)", whiteSpace: "nowrap" }}
           title={row.start ? `${row.start}${row.end && row.end !== row.start ? ` → ${row.end}` : ""}${row.rolled ? "（由子項目彙總）" : ""}` : undefined}>
           {dateText(row)}{row.rolled ? "*" : ""}
         </span>
-        <span style={{ fontFamily: mono, fontSize: 11, textAlign: "right", color: "var(--text-mid)" }}>{wd ?? "—"}</span>
+        <span style={{ fontFamily: mono, fontSize: 11, textAlign: "right", color: "var(--text-mid)" }}>{wd ?? "—"}</span></>}
       </div>
     );
   });
@@ -838,7 +845,7 @@ export default function SchedulePage({ db, projectId, region, info, tasks, glass
             </p>
           )}
         </div>
-        <div style={{ display: "flex", gap: 10, alignItems: "center" }}>
+        <div style={{ display: "flex", gap: 10, alignItems: "center", flexWrap: "wrap", whiteSpace: "nowrap" }}>
         <button onClick={() => setApplyingTpl(true)} disabled={cal.status !== "ready" || dep.status !== "ready"} title="依產品套用標準時程範本"
           style={{ background: "var(--surface)", color: "var(--text-mid)", border: "1px solid var(--border)", borderRadius: 8, padding: "8px 16px", fontSize: 13,
             cursor: cal.status === "ready" && dep.status === "ready" ? "pointer" : "default", opacity: cal.status === "ready" && dep.status === "ready" ? 1 : 0.5, fontFamily: "inherit" }}>套用範本</button>

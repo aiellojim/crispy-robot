@@ -14,11 +14,12 @@ export const addDays = (iso, n) => new Date((dn(iso) + n) * DAY).toISOString().s
 export function projectMilestones(proj, today) {
   const info = proj.info || {};
   const b = batchStatus(info.products || [], info.integrations || [], { basic: proj.basicChecked, faq: proj.faqChecked, batch2: proj.batch2Checked });
+  const launched = !!info.launchDate && String(info.launchDate).slice(0, 10) < today;
   const out = [];
   const push = (date, label, kind, done) => {
     if (!date) return;
     const d = String(date).slice(0, 10);
-    out.push({ date: d, label, kind, done, overdue: !done && d < today });
+    out.push({ date: d, label, kind, done, overdue: !done && d < today && !(kind === 'batch' && launched) }); // 已上線的專案不再標批次逾期
   };
   push(info.launchDate, '上線日', 'launch', false);
   if (b.batch1.applicable) push(info.batch1Deadline, '第一批期限', 'batch', b.batch1.done);

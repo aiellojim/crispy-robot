@@ -1,4 +1,4 @@
-import { useState, useMemo, useEffect, useCallback, useRef, Fragment } from "react";
+import { useState, useMemo, useEffect, useCallback, useRef, Fragment, useLayoutEffect } from "react";
 import { createPortal } from "react-dom";
 import { createClient } from "@supabase/supabase-js";
 import OrganicLoader from "./OrganicLoader.jsx";
@@ -11,7 +11,10 @@ import { useIme } from "./ime.js";
 import { healthOfProject, HEALTH_STYLE } from "./health/fromProject.js";
 import { waitingOnLabel } from "../supabase/functions/_shared/health.js";
 import { localTodayIso } from "./schedule/layout.js";
-import { BASIC_ITEMS, FAQ_TV_ITEM, FAQ_ITEMS, ACA_ITEM, TMSP_ITEM, BATCH2_ITEMS, GW_ITEM } from "../supabase/functions/_shared/checklist.js";
+import { taskDue } from "./home/homeData.js";
+import { useSaveQueue } from "./useSaveQueue.js";
+import { readRoute, writeRoute } from "./route.js";
+import { batchStatus, BASIC_ITEMS, FAQ_TV_ITEM, FAQ_ITEMS, ACA_ITEM, TMSP_ITEM, BATCH2_ITEMS, GW_ITEM } from "../supabase/functions/_shared/checklist.js";
 import { LIGHT_TOKENS, DARK_TOKENS } from "./theme.js";
 import { GLASS_BG, GLASS_BG_HOVER, RIM, RIM_HOVER, CTA_CLASS, tint, glassTint, PANEL_SHADOW, MODAL_SHADOW } from "./glassFx.js";
 
@@ -193,6 +196,13 @@ const GLOBAL_CSS = `
     input[type="date"]::-webkit-calendar-picker-indicator { filter: invert(0.7); }
     select option { background: var(--surface); color: var(--text); }
   }
+  html[data-ui="new"][data-inner] body::before { opacity:0.5; } /* 首頁以外的頁面文字直接放在背景上，地形淡一半 */
+  /* 頁首（列表頁與專案頁共用）：窄螢幕收起文字、必要時換行，不再撐出橫向捲動 */
+  .ah-pad { padding:0 40px; } .ah-top { display:flex; align-items:center; justify-content:space-between; gap:12px; min-height:60px; }
+  .ah-acts { display:flex; align-items:center; gap:8px; } .ah-tabs { overflow-x:auto; scrollbar-width:none; } .ah-tabs::-webkit-scrollbar { display:none; } .ah-tabs > button { flex:none; white-space:nowrap; }
+  .ah-body { padding:32px 32px 80px; } .ah-name { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; max-width:46vw; } .ah-detail > * { white-space:nowrap; min-width:0; } .ah-detail > :last-child { flex:none; }
+  @media (max-width:1000px) { .ah-tl, .ah-user { display:none; } .ah-pad { padding:0 20px; } }
+  @media (max-width:760px) { .ah-title, .ah-new { display:none; } .ah-pad { padding:0 12px; } .ah-top { flex-wrap:wrap; justify-content:flex-start; padding-block:8px; gap:6px; } .ah-acts { display:contents; } .ah-body { padding:20px 14px 64px; } .ah-name { max-width:26vw; } }
   @keyframes fadeIn { from { opacity:0; transform:translateY(6px); } to { opacity:1; transform:none; } }
   @keyframes spin   { to { transform: rotate(360deg); } }
 
@@ -1007,7 +1017,7 @@ const ThemeToggle = ({ theme, setTheme }) => (
       const active = theme === value;
       return (
         <button key={value} onClick={() => setTheme(value)}
-          title={label}
+          title={label} aria-label={label} aria-pressed={active}
           style={{ display:"flex", alignItems:"center", gap:5, padding:"0 10px",
             height:28, borderRadius:6, border:"none", fontFamily:"inherit", cursor:"pointer",
             background: active ? "var(--surface)" : "transparent",
@@ -1016,7 +1026,7 @@ const ThemeToggle = ({ theme, setTheme }) => (
             boxShadow: active ? "var(--shadow-sm)" : "none",
             transition:"all 0.12s" }}>
           <Ico name={icoName} size={13} color="currentColor"/>
-          <span>{label}</span>
+          <span className="ah-tl">{label}</span>
         </button>
       );
     })}
@@ -1222,14 +1232,13 @@ const NotificationPanel = ({ projects, session, profile, onClose }) => {
   useEscClose(onClose);
   const [sub,     setSub]     = useState(null);
   const [loading, setLoading] = useState(false);
-  const [status,  setStatus]  = useState(""); // "" | "unsupported" | "denied"
+  const [status,  setStatus]  = useState(() => !("Notification" in window)||!("serviceWorker" in navigator) ? "unsupported" : Notification.permission==="denied" ? "denied" : "");
 
   const displayName = profile?.display_name || session?.user?.email || "";
   const userId      = session?.user?.id ?? null;
 
   useEffect(() => {
-    if (!("Notification" in window)||!("serviceWorker" in navigator)) { setStatus("unsupported"); return; }
-    if (Notification.permission==="denied") { setStatus("denied"); return; }
+    if (status) return;
     (async()=>{
       const reg = await navigator.serviceWorker.getRegistration("/sw.js");
       if (reg) {
@@ -1513,13 +1522,15 @@ const CalendarPage = ({ projects, allTasks, onOpenSchedule, accessToken }) => {
     const epics = [...new Set(
       projects.map(p => parseEpicId(p.info.jiraEpic)).filter(Boolean)
     )];
-    if (epics.length === 0) return;
-    setJiraLoading(true);
+    if (epics.length === 0) return undefined;
+    let alive = true; // 專案資料連續變動時，舊的請求可能比較晚回來，不能讓它蓋掉新結果
     (async () => {
+      setJiraLoading(true);
       const results = await Promise.all(
         epics.map(epicId => jiraFetch("issues", { epicId }, null, accessToken))
       );
       const list = [];
+      if (!alive) return;
       results.forEach((res, i) => {
         const epicId = epics[i];
         const proj = projects.find(p => parseEpicId(p.info.jiraEpic) === epicId);
@@ -1533,9 +1544,11 @@ const CalendarPage = ({ projects, allTasks, onOpenSchedule, accessToken }) => {
           });
         });
       });
+      if (!alive) return;
       setJiraEvents(list);
       setJiraLoading(false);
     })();
+    return () => { alive = false; };
   }, [projects, accessToken]);
   const [expandedDay, setExpandedDay] = useState(null);
   const [expandedPos, setExpandedPos] = useState(null);
@@ -1887,7 +1900,7 @@ const ProjectCard = ({ proj, health, onOpen, onDelete }) => {
             </div>
           )}
         </div>
-        <button aria-label="移除專案" onClick={async e=>{ e.stopPropagation(); if(await askConfirm({ title:"移除專案", message:`確定要移除「${proj.info.name||"此專案"}」嗎？`, confirmLabel:"移除" })) onDelete(proj.id); }}
+        <button aria-label="移除專案" onClick={async e=>{ e.stopPropagation(); if(await askConfirm({ title:"移除專案", message:`確定要移除「${proj.info.name||"此專案"}」嗎？勾選進度與時程會一起刪除，無法復原。`, confirmLabel:"移除" })) onDelete(proj.id); }}
           style={{ background:"none", border:`1px solid ${C.border}`, borderRadius:8, padding:"4px 9px",
             cursor:"pointer", fontSize:13, color:C.textLight, lineHeight:1,
             transition:"all 0.15s", fontFamily:"inherit", flexShrink:0, marginLeft:8 }}
@@ -2285,7 +2298,7 @@ const sectionStats = (proj) => {
 };
 // 2026-12-22 改版：版面見 src/home/HomePageV3.jsx。HomeV2 保留給 dev/home-preview 對照用。
 export function HomeV3({ projects, healthById, meName, onOpen, onDelete, onOpenNotif }) {
-  const remove = async (p) => { if (await askConfirm({ title:"移除專案", message:`確定要移除「${p.info.name||"此專案"}」嗎？`, confirmLabel:"移除" })) onDelete(p.id); };
+  const remove = async (p) => { if (await askConfirm({ title:"移除專案", message:`確定要移除「${p.info.name||"此專案"}」嗎？勾選進度與時程會一起刪除，無法復原。`, confirmLabel:"移除" })) onDelete(p.id); };
   return <HomePageV3 meName={meName} projects={projects} healthById={healthById} today={localTodayIso()} kit={{ ...homeKit, sectionStats }}
     onOpen={onOpen} onOpenNotif={onOpenNotif} onRemove={remove}/>;
 }
@@ -3863,8 +3876,11 @@ const JiraTab = ({ epicUrl, projectInfo, projectId, onBack, onNext, accessToken 
   );
 };
 
+// 內容沒變就回傳原物件：不然每次打開專案都會觸發一次自動存檔、閃一下「已儲存」
+const mergeChecked = (prev, next) => Object.keys(next).some(k => !!prev[k] !== !!next[k]) ? { ...prev, ...next } : prev;
+
 // ─── ProjectDetail ────────────────────────────────────────────
-const ProjectDetail = ({ project, isNew, onUpdate, onBack, onDelete, allPics, session, profile, onOpenNotif, notifVersion, initialStep }) => {
+const ProjectDetail = ({ project, isNew, onUpdate, onCheck, saveState, onRetrySave, onBack, onDelete, allPics, session, profile, onOpenNotif, notifVersion, initialStep }) => {
   const [step, setStep] = useState(isNew ? 0 : (initialStep ?? 5));
   const [info,          setInfoLocal]     = useState(project.info);
   const [basicChecked,  setBasicChecked]  = useState(project.basicChecked);
@@ -3875,7 +3891,6 @@ const ProjectDetail = ({ project, isNew, onUpdate, onBack, onDelete, allPics, se
   const [batch2Notes,   setBatch2Notes]   = useState(project.batch2Notes  || {});
   const [sheetLinks,    setSheetLinks]    = useState(project.sheetLinks);
   const [tasks,         setTasks]         = useState(project.tasks || []);
-  const [saveStatus,       setSaveStatus]       = useState("idle");
   const [showCustomerAccess, setShowCustomerAccess] = useState(false);
   const [showEbConsolePush, setShowEbConsolePush] = useState(false);
   const [projSub,       setProjSub]       = useState(null);
@@ -3883,7 +3898,6 @@ const ProjectDetail = ({ project, isNew, onUpdate, onBack, onDelete, allPics, se
   const [jiraBoot, setJiraBoot] = useState({ open:false, step:"idle", epicKey:"", epicUrl:"", created:0, failed:[], issueTypeName:"", reporterName:"", errorMsg:"" });
   // 建立 Epic／子任務進行中不能關（跟點背景關閉的判斷一致）
   useEscClose(() => { if (!["creating_epic","creating_tasks"].includes(jiraBoot.step)) setJiraBoot(p=>({...p,open:false})); }, jiraBoot.open);
-  const saveTimer = useRef(null);
   // Guards the autosave effect below against firing on mount, before the user has actually
   // touched anything (2026-07-28). Without this, the effect's guaranteed first run - which
   // happens on every mount regardless of whether any state changed - would call onUpdate with
@@ -3909,9 +3923,9 @@ const ProjectDetail = ({ project, isNew, onUpdate, onBack, onDelete, allPics, se
         .eq("project_id", project.id)
         .maybeSingle();
       if (prog) {
-        if (prog.basic_checked)  setBasicChecked(prev  => ({ ...prev,  ...prog.basic_checked  }));
-        if (prog.faq_checked)    setFaqChecked(prev    => ({ ...prev,  ...prog.faq_checked    }));
-        if (prog.batch2_checked) setBatch2Checked(prev => ({ ...prev,  ...prog.batch2_checked }));
+        if (prog.basic_checked) setBasicChecked(prev => mergeChecked(prev, prog.basic_checked));
+        if (prog.faq_checked) setFaqChecked(prev => mergeChecked(prev, prog.faq_checked));
+        if (prog.batch2_checked) setBatch2Checked(prev => mergeChecked(prev, prog.batch2_checked));
       }
 
       // ── Push subscription 恢復 ──────────────────────────────────────
@@ -3940,13 +3954,7 @@ const ProjectDetail = ({ project, isNew, onUpdate, onBack, onDelete, allPics, se
       console.error("[ProjectDetail] project.id 與 mount 時不同，略過自動儲存以免覆蓋別的專案", mountedProjectIdRef.current, "→", project.id);
       return;
     }
-    setSaveStatus("saving");
-    if (saveTimer.current) clearTimeout(saveTimer.current);
     onUpdate({ ...project, info, basicChecked, basicNotes, faqChecked, faqNotes, batch2Checked, batch2Notes, sheetLinks, tasks });
-    saveTimer.current = setTimeout(() => {
-      setSaveStatus("saved");
-      saveTimer.current = setTimeout(() => setSaveStatus("idle"), 2000);
-    }, 900);
   }, [info, basicChecked, basicNotes, faqChecked, faqNotes, batch2Checked, batch2Notes, sheetLinks, tasks]); // eslint-disable-line
 
   const setInfo     = useCallback(fn => setInfoLocal(p=>fn(p)), []);
@@ -3960,18 +3968,13 @@ const ProjectDetail = ({ project, isNew, onUpdate, onBack, onDelete, allPics, se
     const acaPlan = (p==="ACA" && turningOn && !prev.acaPlan) ? "Original" : prev.acaPlan;
     return { ...prev, products, acaPlan };
   }), [setInfo]);
-  const toggleCheck = useCallback((setter, key, field) => {
-    setter(p => {
-      const newVal = !p[key];
-      sb.rpc("update_check_item", {
-        p_project_id: project.id,
-        p_field: field,
-        p_key: key,
-        p_value: newVal,
-      }).then(({ error }) => { if (error) console.error("[toggleCheck] RPC error:", error.message); });
-      return { ...p, [key]: newVal };
-    });
-  }, [project.id]); // eslint-disable-line
+  const toggleCheck = (setter, key, field) => {
+    const value = !({ basic_checked:basicChecked, faq_checked:faqChecked, batch2_checked:batch2Checked }[field])[key];
+    setter(p => ({ ...p, [key]: value }));
+    onCheck(project.id, field, key, value);
+  };
+
+  useEffect(() => { writeRoute({ project:project.id, tab:step }, false); window.scrollTo(0,0); }, [step, project.id]);
 
   const bootstrapJira = async () => {
     const hotelName = info.name.trim();
@@ -4062,6 +4065,9 @@ const ProjectDetail = ({ project, isNew, onUpdate, onBack, onDelete, allPics, se
   // Steps: 0=info, 1=batch1, 2=batch2, 3=jira, 4=tasks, 5=overview, 6=schedule（時程 Phase 1a 預覽；1b 起取代 4）
   const STEPS = ["專案資訊","第一批資料","第二批資料","Jira 子任務","時程","總覽"];
   // 每個分頁對應的 SVG icon（原本是圓圈編號，數字在圓圈裡視覺偏下，換成 icon 就沒有這個問題）
+  // 手機分頁列放不下全部：切換後把目前分頁捲進畫面
+  const tabsRef = useRef(null);
+  useEffect(() => { const box = tabsRef.current, el = box?.children[step]; if (el) box.scrollLeft = el.offsetLeft - (box.clientWidth - el.offsetWidth) / 2; }, [step]);
   const STEP_ICONS = ["building","clipboardList","layers","checkSquare","gantt","grid"];
 
   const LockScreen = ({ msg }) => (
@@ -4079,9 +4085,9 @@ const ProjectDetail = ({ project, isNew, onUpdate, onBack, onDelete, allPics, se
 
       {/* Header — 跟 App 的 Global Header 是不同元件（這份是 ProjectDetail 自己的），
           所以之前換玻璃材質時沒有一起套到，這裡補上同一套處理 */}
-      <div style={{ ...GLASS,
-        borderBottom:`1px solid ${C.border}`, padding:"0 40px",
-        display:"flex", alignItems:"center", justifyContent:"space-between",
+      <div className="ah-pad ah-detail" style={{ ...GLASS,
+        borderBottom:`1px solid ${C.border}`,
+        display:"flex", alignItems:"center", justifyContent:"space-between", gap:12,
         height:60, position:"sticky", top:0, zIndex:10000 }}>
         <div style={{ display:"flex", alignItems:"center", gap:12 }}>
           <button onClick={onBack} style={{ background:"none", border:"none", cursor:"pointer",
@@ -4095,22 +4101,23 @@ const ProjectDetail = ({ project, isNew, onUpdate, onBack, onDelete, allPics, se
           <span style={{ color:C.border }}>│</span>
           <div style={{ width:26, height:26, borderRadius:8, background:C.accent,
             display:"flex", alignItems:"center", justifyContent:"center" }}><AielloLogo size={16}/></div>
-          <span style={{ fontSize:14, fontWeight:500, color:C.text }}>{info.name||"新專案"}</span>
+          <span className="ah-name" style={{ fontSize:14, fontWeight:500, color:C.text }}>{info.name||"新專案"}</span>
           {info.hotelId && <span style={{ fontSize:12, color:C.textLight, fontFamily:"'DM Mono',monospace" }}>#{info.hotelId}</span>}
         </div>
         <div style={{ fontSize:13, color:C.textMid, background:C.bg, border:`1px solid ${C.border}`,
           borderRadius:8, padding:"5px 14px", fontFamily:"'DM Mono',monospace", fontWeight:400,
           display:"flex", alignItems:"center", gap:8 }}>
           <span style={{ color:totalPct===100?C.green:C.accentText }}>{totalPct}%</span> 完成
-          <span style={{ fontSize:12, fontWeight:400, minWidth:60, transition:"color 0.3s",
-            color:saveStatus==="saving"?C.amber:saveStatus==="saved"?C.green:C.textLight }}>
-            {saveStatus==="saving"?"· 儲存中…":saveStatus==="saved"?"· 已儲存 ✓":"· 自動儲存"}
+          <span role="status" style={{ fontSize:12, fontWeight:400, minWidth:60, transition:"color 0.3s",
+            color:saveState==="saving"?C.amber:saveState==="saved"?C.green:saveState==="error"?C.red:C.textLight }}>
+            {saveState==="saving"?"· 儲存中…":saveState==="saved"?"· 已儲存 ✓":saveState==="error"?"· 未儲存":"· 自動儲存"}
           </span>
+          {saveState==="error" && <button onClick={onRetrySave} style={{ background:"none", border:"none", padding:0, cursor:"pointer", fontFamily:"inherit", fontSize:12, color:C.accentText, textDecoration:"underline" }}>重試</button>}
         </div>
       </div>
 
       {/* Tab nav */}
-      <div style={{ ...GLASS, borderBottom:`1px solid ${C.border}`, padding:"0 40px", display:"flex" }}>
+      <div ref={tabsRef} className="ah-pad ah-tabs" style={{ ...GLASS, borderBottom:`1px solid ${C.border}`, display:"flex", position:"sticky", top:60, zIndex:9000 }}>
         {STEPS.map((s,i) => {
           const locked = (i===1&&!canBatch1)||(i===2&&!canBatch2);
           const tip    = i===1?"請先選購 AVA、ACA 或 GW":"請先選購 AVA 或 GW";
@@ -4130,7 +4137,7 @@ const ProjectDetail = ({ project, isNew, onUpdate, onBack, onDelete, allPics, se
         })}
       </div>
 
-      <div style={{ maxWidth:step===4?1280:820, margin:"0 auto", padding:"32px 32px 80px" }}>
+      <div className="ah-body" style={{ maxWidth:step===4?1280:820, margin:"0 auto" }}>
 
         {/* Step 0: 專案資訊 */}
         {step===0 && (
@@ -4364,7 +4371,7 @@ const ProjectDetail = ({ project, isNew, onUpdate, onBack, onDelete, allPics, se
               {info.products.includes("AVA")&&!info.products.includes("AVT")&&(
                 <div style={{ background:C.accentLight, border:`1px solid ${C.accentBorder}`, borderRadius:12, padding:"16px 16px 0" }}>
                   <div style={{ fontSize:11, color:C.accentText, letterSpacing:1.5, textTransform:"uppercase", marginBottom:12, fontWeight:500 }}>AVA 機台數量</div>
-                  <div style={{ display:"grid", gridTemplateColumns:"1fr 1fr 1fr", gap:16 }}>
+                  <div style={{ display:"grid", gridTemplateColumns:"repeat(auto-fit,minmax(min(170px,100%),1fr))", gap:16 }}>
                     <FInput label="裝機數量" value={info.avaUnits} onChange={v=>setInfo(p=>({ ...p, avaUnits:v }))} placeholder="例：50" type="number"/>
                     <FInput label="備品機台數量" value={info.avaSpare} onChange={v=>setInfo(p=>({ ...p, avaSpare:v }))} placeholder="例：5" type="number"/>
                     <FInput label="裝機房間數" value={info.installingRooms} onChange={v=>setInfo(p=>({ ...p, installingRooms:v }))} placeholder="例：50" type="number"/>
@@ -4377,7 +4384,7 @@ const ProjectDetail = ({ project, isNew, onUpdate, onBack, onDelete, allPics, se
                   {info.products.includes("AVA")&&(
                     <>
                       <div style={{ fontSize:11, color:C.accentText, letterSpacing:1.5, textTransform:"uppercase", marginBottom:12, fontWeight:500 }}>AVA 機台數量</div>
-                      <div style={{ display:"grid", gridTemplateColumns:"1fr 1fr 1fr", gap:16 }}>
+                      <div style={{ display:"grid", gridTemplateColumns:"repeat(auto-fit,minmax(min(170px,100%),1fr))", gap:16 }}>
                         <FInput label="裝機數量" value={info.avaUnits} onChange={v=>setInfo(p=>({ ...p, avaUnits:v }))} placeholder="例：50" type="number"/>
                         <FInput label="備品機台數量" value={info.avaSpare} onChange={v=>setInfo(p=>({ ...p, avaSpare:v }))} placeholder="例：5" type="number"/>
                         <FInput label="裝機房間數" value={info.installingRooms} onChange={v=>setInfo(p=>({ ...p, installingRooms:v }))} placeholder="例：50" type="number"/>
@@ -4503,7 +4510,7 @@ const ProjectDetail = ({ project, isNew, onUpdate, onBack, onDelete, allPics, se
               )}
               <div style={{ marginTop:24 }}>
                 <SectionLabel title="日期設定" icon="calendar"/>
-                <div style={{ display:"grid", gridTemplateColumns:"1fr 1fr 1fr", gap:16 }}>
+                <div style={{ display:"grid", gridTemplateColumns:"repeat(auto-fit,minmax(min(170px,100%),1fr))", gap:16 }}>
                   <div>
                     <label style={{ display:"block", fontSize:11, letterSpacing:1.5, color:C.textMid, textTransform:"uppercase", marginBottom:7, fontWeight:400 }}>上線日期</label>
                     <input type="date" value={info.launchDate} onChange={e=>setInfo(p=>({ ...p, launchDate:e.target.value }))}
@@ -5319,9 +5326,10 @@ const CommandPalette = ({ projects, meName, onOpenProject, onGoPage, onClose }) 
 
 // ─── Root ─────────────────────────────────────────────────────
 export default function App() {
-  const [page,     setPage]     = useState("home");
+  const [route0] = useState(readRoute); // 網址 ?project=…&tab=…：重新整理、貼連結都能回到同一頁
+  const [page,     setPage]     = useState(route0.page);
   const [uiVersion, setUiVersion] = useUiVersion(); // 新舊版首頁＋背景，存在 localStorage
-  const [view,     setView]     = useState("home");
+  const [view,     setView]     = useState(route0.project ? "detail" : "home");
   // 通知設定面板放在 App 層（跟 AiPanel 同層）：主頁和專案頁都能開，且不會被各頁面的玻璃元素（backdrop-filter）困住。
   // notifVersion：面板關閉時 +1，專案頁據此重新讀取「是否已啟用 Email 提醒」。
   const [showNotif,    setShowNotif]    = useState(false);
@@ -5335,7 +5343,11 @@ export default function App() {
     const today = localTodayIso();
     return Object.fromEntries(projects.map(p => [p.id, healthOfProject(p, { today, ...calData })]));
   }, [projects, calData]);
-  const [activeId, setActiveId] = useState(null);
+  const [activeId, setActiveId] = useState(route0.project);
+  const projectsRef = useRef([]);
+  useEffect(() => { projectsRef.current = projects; }, [projects]);
+  const listScrollRef = useRef(0);
+  const showRoute = (to, push) => { if (push && view !== "detail") listScrollRef.current = window.scrollY; writeRoute(to, push); };
   const [isNew,    setIsNew]    = useState(false);
   const [loading,  setLoading]  = useState(true);
   const [error,    setError]    = useState(null);
@@ -5364,12 +5376,18 @@ export default function App() {
   const [profile,      setProfile]      = useState(null);
   const [authLoading,  setAuthLoading]  = useState(true);
   const [showSettings, setShowSettings] = useState(false);
-  const saveTimer = useRef({});
+  const insertingRef = useRef({}); // 新增專案的 INSERT promise，依專案 id
   // Per-project snapshot of the last { project, progress } payload (uiToDb shape) actually sent to
   // Supabase, keyed by project id (2026-08-05, todo #10 fix). handleUpdate diffs against this
   // instead of blindly re-sending every column on every save - see handleUpdate for why. Seeded on
   // initial load and on handleNew's insert; updated after every successful save.
   const lastSavedRef = useRef({});
+
+  const loadProfile = async (userId) => {
+    const { data } = await sb.from("user_profiles").select("*").eq("id", userId).maybeSingle();
+    setProfile(data);
+    setAuthLoading(false);
+  };
 
   // ── Auth state ───────────────────────────────────────────────
   useEffect(() => {
@@ -5424,11 +5442,6 @@ export default function App() {
     }
   };
 
-  const loadProfile = async (userId) => {
-    const { data } = await sb.from("user_profiles").select("*").eq("id", userId).maybeSingle();
-    setProfile(data);
-    setAuthLoading(false);
-  };
 
   // Apply theme to <html> element whenever it changes
   useEffect(() => {
@@ -5466,7 +5479,10 @@ export default function App() {
     return () => { notifyEggUnlockChange = () => {}; };
   }, []);
 
+  // 登入後才讀資料。之前只在開頁當下讀一次，若登入是在別的分頁完成，這一頁會一直顯示「尚無專案」。
+  const userId = session?.user?.id;
   useEffect(() => {
+    if (!userId) return;
     (async () => {
       setLoading(true);
       try {
@@ -5500,22 +5516,82 @@ export default function App() {
       } catch(err) { setError("無法連線到資料庫："+(err.message??err)); }
       finally { setLoading(false); }
     })();
-  }, []);
+  }, [userId]);
 
   const handleNew = async () => {
     const proj = newProject();
     setProjects(prev=>[proj,...prev]);
     setActiveId(proj.id); setIsNew(true); setView("detail");
+    showRoute({ project:proj.id }, true);
     try {
       const { project, progress } = uiToDb(proj);
-      const { error:e1 } = await sb.from("projects").insert(project); if (e1) throw e1;
-      const { error:e2 } = await sb.from("project_progress").insert(progress); if (e2) throw e2;
+      const insert = (async () => {
+        const { error:e1 } = await sb.from("projects").insert(project); if (e1) throw e1;
+        const { error:e2 } = await sb.from("project_progress").insert(progress); if (e2) throw e2;
+      })();
+      insertingRef.current[proj.id] = insert.catch(()=>{});
+      await insert;
       // Seed the diff baseline for this brand-new row (todo #10 fix) - without this, the first
       // handleUpdate call would diff against {} and treat every column as "changed", which is
       // harmless (just one redundant full write) but unnecessary now that we have the real values.
       lastSavedRef.current[proj.id] = { project, progress };
     } catch(err) { setError("新增專案失敗："+(err.message??err)); }
   };
+
+  // 真正寫資料庫的地方。失敗就丟例外，由 useSaveQueue 保留內容、顯示「未儲存」並自動重試（2026-12-22：
+  // 之前畫面固定 0.9 秒後顯示「已儲存」，失敗也一樣；checklist 勾選失敗只寫 console）。
+  const persistProject = useCallback(async (updated) => {
+    await insertingRef.current[updated.id]; // 剛新增的專案要等 INSERT 完成，不然 UPDATE 會更新到 0 列
+    const { project, progress } = uiToDb(updated);
+    const last = lastSavedRef.current[updated.id] || {};
+    const lastProject  = last.project  || {};
+    const lastProgress = last.progress || {};
+
+    // ── projects 表：只送真的變動的欄位（2026-08-05, todo #10）───────────────
+    // 舊寫法是不管改了哪個欄位都整包 upsert(project)，AVA basic settings 也會寫
+    // 同一張表的部分欄位（products/installing_rooms/ava_units/... 等，見該站
+    // syncToSupabase() 的 ovMap）。整包覆蓋等於「這個分頁打開當下看到的舊值」
+    // 隨時可能把另一邊剛存好的新值蓋掉，這正是 Jim 實際遇到的事故（AVA basic
+    // settings 對應資料看起來消失）的根因。改成只送真正變動的欄位後，沒碰過的
+    // 欄位不會出現在這次的 UPDATE payload 裡，自然不會覆蓋別人剛存的值。
+    const projectDiff = {};
+    Object.keys(project).forEach(k => {
+      if (k === "id") return;
+      if (JSON.stringify(project[k]) !== JSON.stringify(lastProject[k])) projectDiff[k] = project[k];
+    });
+    if (Object.keys(projectDiff).length > 0) {
+      const { error:e1 } = await sb.from("projects").update(projectDiff).eq("id", project.id);
+      if (e1) throw e1;
+    }
+
+    // ── project_progress 的 notes/連結欄位：改走單一 key 原子更新 RPC ──────────
+    // 這四個欄位本身是 JSONB map（key 是 checklist 項目/連結名稱），舊寫法整包
+    // upsert 這四個欄位，兩人同時改同一個 JSONB 欄位裡的不同 key 時後寫入的會把
+    // 整包蓋過去。改用 update_progress_field RPC（跟既有的 update_check_item 同
+    // 一套模式，見該 RPC 定義）逐 key 原子合併，只送這次真的變動的 key。
+    const noteFields = ["basic_notes","faq_notes","batch2_notes","sheet_links"];
+    for (const field of noteFields) {
+      const curObj  = progress[field]     || {};
+      const prevObj = lastProgress[field] || {};
+      const keys = new Set([...Object.keys(curObj), ...Object.keys(prevObj)]);
+      for (const key of keys) {
+        if ((curObj[key] ?? "") !== (prevObj[key] ?? "")) {
+          const { error:e2 } = await sb.rpc("update_progress_field", {
+            p_project_id: project.id, p_field: field, p_key: key, p_value: curObj[key] ?? "",
+          });
+          if (e2) throw e2;
+        }
+      }
+    }
+
+    lastSavedRef.current[updated.id] = { project, progress };
+  }, []);
+  const persistCheck = useCallback(async (projectId, field, key, value) => {
+    await insertingRef.current[projectId];
+    const { error:e } = await sb.rpc("update_check_item", { p_project_id:projectId, p_field:field, p_key:key, p_value:value });
+    if (e) throw e;
+  }, []);
+  const { queueProject, queueCheck, dropProject, retryNow, saveStates } = useSaveQueue({ persistProject, persistCheck });
 
   const handleUpdate = useCallback((updated) => {
     setProjects(prev=>prev.map(p=>p.id===updated.id?updated:p));
@@ -5524,108 +5600,93 @@ export default function App() {
       const filtered = prev.filter(t=>t.project_id!==updated.id);
       return [...filtered, ...(updated.tasks||[])];
     });
-    if (saveTimer.current[updated.id]) clearTimeout(saveTimer.current[updated.id]);
-    saveTimer.current[updated.id] = setTimeout(async () => {
-      try {
-        const { project, progress } = uiToDb(updated);
-        const last = lastSavedRef.current[updated.id] || {};
-        const lastProject  = last.project  || {};
-        const lastProgress = last.progress || {};
-
-        // ── projects 表：只送真的變動的欄位（2026-08-05, todo #10）───────────────
-        // 舊寫法是不管改了哪個欄位都整包 upsert(project)，AVA basic settings 也會寫
-        // 同一張表的部分欄位（products/installing_rooms/ava_units/... 等，見該站
-        // syncToSupabase() 的 ovMap）。整包覆蓋等於「這個分頁打開當下看到的舊值」
-        // 隨時可能把另一邊剛存好的新值蓋掉，這正是 Jim 實際遇到的事故（AVA basic
-        // settings 對應資料看起來消失）的根因。改成只送真正變動的欄位後，沒碰過的
-        // 欄位不會出現在這次的 UPDATE payload 裡，自然不會覆蓋別人剛存的值。
-        const projectDiff = {};
-        Object.keys(project).forEach(k => {
-          if (k === "id") return;
-          if (JSON.stringify(project[k]) !== JSON.stringify(lastProject[k])) projectDiff[k] = project[k];
-        });
-        if (Object.keys(projectDiff).length > 0) {
-          const { error:e1 } = await sb.from("projects").update(projectDiff).eq("id", project.id);
-          if (e1) throw e1;
-        }
-
-        // ── project_progress 的 notes/連結欄位：改走單一 key 原子更新 RPC ──────────
-        // 這四個欄位本身是 JSONB map（key 是 checklist 項目/連結名稱），舊寫法整包
-        // upsert 這四個欄位，兩人同時改同一個 JSONB 欄位裡的不同 key 時後寫入的會把
-        // 整包蓋過去。改用 update_progress_field RPC（跟既有的 update_check_item 同
-        // 一套模式，見該 RPC 定義）逐 key 原子合併，只送這次真的變動的 key。
-        const noteFields = ["basic_notes","faq_notes","batch2_notes","sheet_links"];
-        for (const field of noteFields) {
-          const curObj  = progress[field]     || {};
-          const prevObj = lastProgress[field] || {};
-          const keys = new Set([...Object.keys(curObj), ...Object.keys(prevObj)]);
-          for (const key of keys) {
-            if ((curObj[key] ?? "") !== (prevObj[key] ?? "")) {
-              const { error:e2 } = await sb.rpc("update_progress_field", {
-                p_project_id: project.id, p_field: field, p_key: key, p_value: curObj[key] ?? "",
-              });
-              if (e2) throw e2;
-            }
-          }
-        }
-
-        lastSavedRef.current[updated.id] = { project, progress };
-      } catch(err) { setError("儲存失敗："+(err.message??err)); }
-    }, 800);
-  }, []);
+    queueProject(updated);
+  }, [queueProject]);
 
   const handleDelete = useCallback(async (id) => {
+    const before = projectsRef.current;
+    const index = before.findIndex(p=>p.id===id), removed = before[index];
+    if (!removed) return;
+    dropProject(id);
     setProjects(prev=>prev.filter(p=>p.id!==id));
     setAllTasks(prev=>prev.filter(t=>t.project_id!==id));
     try {
+      await insertingRef.current[id];
       const { error:e } = await sb.from("projects").delete().eq("id",id); if (e) throw e;
-    } catch(err) { setError("刪除失敗："+(err.message??err)); }
-  }, []);
+    } catch(err) {
+      // 沒刪成就放回原位，不然畫面上消失、資料庫還在，重新整理又冒出來
+      setProjects(prev=>prev.some(p=>p.id===id)?prev:[...prev.slice(0,index),removed,...prev.slice(index)]);
+      setAllTasks(prev=>[...prev.filter(t=>t.project_id!==id),...(removed.tasks||[])]);
+      setError(`刪除「${removed.info.name||"未命名專案"}」失敗，已放回列表：`+(err.message??err));
+    }
+  }, [dropProject]);
 
-  const [openStep, setOpenStep] = useState(null); // 從行事曆跳進專案時指定要開的分頁（4 = 時程）；null = 預設的總覽
-  const handleOpen = (id, step) => { setOpenStep(Number.isInteger(step) ? step : null); setActiveId(id); setIsNew(false); setView("detail"); };
+  const [openStep, setOpenStep] = useState(route0.tab); // 指定要開的分頁（4 = 時程）；null = 預設的總覽
+  const handleOpen = (id, step) => {
+    setOpenStep(Number.isInteger(step) ? step : null); setActiveId(id); setIsNew(false); setView("detail");
+    showRoute({ project:id, tab:Number.isInteger(step) ? step : null }, true);
+  };
+  // 新增後什麼都沒填就離開：把那筆空白專案刪掉，不留「（未命名）」在列表
+  const leaveDetail = () => {
+    const p = projectsRef.current.find(x=>x.id===activeId);
+    if (!isNew || !p) return;
+    const blank = Object.entries(p.info).every(([k,v])=>k==="integrationNotes" || (Array.isArray(v) ? v.length===0 : !String(v??"").trim()))
+      && !(p.tasks||[]).length && ![p.basicChecked,p.faqChecked,p.batch2Checked].some(o=>Object.values(o||{}).some(Boolean));
+    if (blank) handleDelete(p.id);
+  };
+  const handleBack = () => {
+    if (window.history.state?.fromList) { window.history.back(); return; } // 由 popstate 收尾
+    leaveDetail(); setView("home"); showRoute({ page }, false);
+  };
+  const changePage = (id) => { setPage(id); writeRoute({ page:id }, false); window.scrollTo(0,0); };
+  // 瀏覽器上一頁／下一頁
+  const popRef = useRef(null);
+  useEffect(() => { popRef.current = () => {
+    const rt = readRoute();
+    if (rt.project) { setOpenStep(rt.tab); setActiveId(rt.project); setIsNew(false); setView("detail"); return; }
+    if (view === "detail") leaveDetail();
+    setPage(rt.page); setView("home");
+  }; });
+  useEffect(() => {
+    window.history.scrollRestoration = "manual"; // 捲動位置由下面的 effect 處理
+    const f = () => popRef.current();
+    window.addEventListener("popstate", f);
+    return () => window.removeEventListener("popstate", f);
+  }, []);
+  // 進專案頁一律從頂端開始；回列表回到原本捲動的位置
+  const inDetail = view === "detail";
+  useEffect(() => { document.documentElement.toggleAttribute("data-inner", inDetail || page !== "home"); }, [inDetail, page]);
+  useLayoutEffect(() => { window.scrollTo(0, inDetail ? 0 : listScrollRef.current); }, [inDetail, activeId]);
   const activeProject = projects.find(p=>p.id===activeId);
   const allPics = useMemo(()=>[...new Set([...PIC_OPTIONS, ...projects.map(p=>p.info.pic).filter(Boolean)])].sort(),[projects]);
 
   // Urgent notifications: project dates + task deadlines within 7 days
   const urgentNotifs = useMemo(() => {
-    const list = [];
+    const list = [], today = localTodayIso();
     projects.forEach(proj => {
-      const name = proj.info.name || "（未命名）";
-      [
-        { label:"上線日",   date:proj.info.launchDate      },
-        { label:"第一批期限", date:proj.info.batch1Deadline },
-        { label:"第二批期限", date:proj.info.batch2Deadline },
-      ].forEach(({ label, date }) => {
-        const d = daysUntil(date);
-        if (d !== null && d >= 0 && d <= 7)
-          list.push({ projId:proj.id, name, label, date, days:d });
-      });
-      (proj.tasks || []).forEach(task => {
-        if (task.type === "deadline") {
-          const d = daysUntil(task.deadline);
-          if (d !== null && d >= 0 && d <= 7)
-            list.push({ projId:proj.id, name, label:`任務：${task.name}`, date:task.deadline, days:d });
-        }
-      });
+      const { info } = proj, name = info.name || "（未命名）";
+      const add = (label, date) => { const d = daysUntil(date); if (d !== null && d >= 0 && d <= 7) list.push({ projId:proj.id, name, label, date, days:d }); };
+      const b = batchStatus(info.products, info.integrations, { basic:proj.basicChecked, faq:proj.faqChecked, batch2:proj.batch2Checked });
+      const launched = !!info.launchDate && info.launchDate < today; // 已上線就不再催批次資料，跟健康度同一條規則
+      add("上線日", info.launchDate);
+      if (!launched && !b.batch1.done) add("第一批期限", info.batch1Deadline);
+      if (!launched && !b.batch2.done) add("第二批期限", info.batch2Deadline);
+      (proj.tasks || []).forEach(t => { const due = taskDue(t); if (due) add(`任務：${t.name || "未命名"}`, due); });
     });
     return list.sort((a, b) => a.days - b.days);
   }, [projects]);
 
-  const fetchCustomerNotifs = useCallback(async () => {
-    const { data } = await sb
-      .from("notifications")
-      .select("*, projects(name, hotel_id)")
-      .order("created_at", { ascending: false })
-      .limit(3);
-    setCustomerNotifs(data ?? []);
-  }, []);
-
   useEffect(() => {
-    fetchCustomerNotifs();
-    const timer = setInterval(fetchCustomerNotifs, 30000);
-    return () => clearInterval(timer);
-  }, [fetchCustomerNotifs]);
+    if (!userId) return undefined;
+    let alive = true;
+    const run = async () => {
+      const { data } = await sb.from("notifications").select("*, projects(name, hotel_id)").order("created_at", { ascending:false }).limit(3);
+      if (alive) setCustomerNotifs(data ?? []);
+    };
+    run();
+    const timer = setInterval(run, 30000);
+    return () => { alive = false; clearInterval(timer); };
+  }, [userId]);
 
   if (authLoading) return (
     <div style={{ minHeight:"100vh", background:"transparent", display:"flex", alignItems:"center",
@@ -5654,16 +5715,16 @@ export default function App() {
         <div data-app-header style={{ ...GLASS,
           borderBottom:`1px solid ${C.border}`, position:"sticky", top:0, zIndex:10000 }}>
           {/* Top bar */}
-          <div style={{ padding:"0 40px", display:"flex", alignItems:"center", justifyContent:"space-between", height:60 }}>
+          <div className="ah-pad ah-top">
             <div style={{ display:"flex", alignItems:"center", gap:10 }}>
               <div onClick={handleLogoClick} style={{ width:36, height:36, borderRadius:8, background:"var(--accent)",
                 display:"flex", alignItems:"center", justifyContent:"center", flexShrink:0, cursor:"pointer" }}><AielloLogo size={22}/></div>
-              <div>
+              <div className="ah-title">
                 <div style={{ fontSize:14, fontWeight:500, color:"var(--text)", lineHeight:1.2, fontFamily:"'Inter',sans-serif" }}>Hotel Project Dashboard</div>
                 <div style={{ fontSize:12, color:"var(--text-subtle)", lineHeight:1.2, fontWeight:300 }}>掌握專案進度，讓交付更透明</div>
               </div>
             </div>
-            <div style={{ display:"flex", alignItems:"center", gap:8 }}>
+            <div className="ah-acts">
               <div style={{ height:36, display:"flex", alignItems:"center" }}>
                 <UiVersionToggle ui={uiVersion} setUi={setUiVersion}/>
               </div>
@@ -5721,7 +5782,7 @@ export default function App() {
                 title="AI 助理">
                 <Ico name="msgSquare" size={16} color="currentColor"/>
               </button>
-              <button onClick={()=>setShowSettings(true)}
+              <button aria-label="個人設定" onClick={()=>setShowSettings(true)}
                 style={{ height:36, display:"flex", alignItems:"center", gap:9, position:"relative",
                   background:"var(--surface-raised)", border:"1px solid var(--border)",
                   borderRadius:8, padding:"0 12px 0 5px", cursor:"pointer",
@@ -5746,7 +5807,7 @@ export default function App() {
                   justifyContent:"center", fontSize:12, fontWeight:500, color:"var(--on-accent)" }}>
                   {(profile?.display_name || session?.user?.email || "?")[0].toUpperCase()}
                 </div>
-                <div style={{ textAlign:"left" }}>
+                <div className="ah-user" style={{ textAlign:"left" }}>
                   <div style={{ fontSize:13, fontWeight:400, color:"var(--text)", lineHeight:1.3 }}>
                     {profile?.display_name || "設定名稱"}
                   </div>
@@ -5757,10 +5818,10 @@ export default function App() {
                   )}
                 </div>
               </button>
-              <button onClick={handleNew} className={CTA_CLASS}
+              <button aria-label="新增專案" onClick={handleNew} className={CTA_CLASS}
                 style={{ height:36, borderRadius:8, padding:"0 18px", fontSize:13, fontWeight:500,
                   whiteSpace:"nowrap" }}>
-                + 新增專案
+                +<span className="ah-new"> 新增專案</span>
               </button>
             </div>
           </div>
@@ -5774,9 +5835,9 @@ export default function App() {
             />
           )}
           {/* Page nav */}
-          <div style={{ padding:"0 40px", display:"flex", borderTop:`1px solid ${C.border}` }}>
+          <div className="ah-pad ah-tabs" style={{ display:"flex", borderTop:`1px solid ${C.border}` }}>
             {[{ id:"home", label:"專案列表", ico:"home" }, { id:"calendar", label:"專案行事曆", ico:"calendar" }, { id:"overview", label:"跨專案里程碑", ico:"layers" }].map(({ id, label, ico }) => (
-              <button key={id} onClick={()=>setPage(id)}
+              <button key={id} className="ah-tab" aria-current={page===id?"page":undefined} onClick={()=>changePage(id)}
                 style={{ display:"flex", alignItems:"center", gap:7, padding:"12px 20px", background:"none", border:"none", fontFamily:"inherit",
                   borderBottom:`2.5px solid ${page===id?C.accent:"transparent"}`,
                   color:page===id?C.accentText:C.textLight, cursor:"pointer",
@@ -5814,7 +5875,7 @@ export default function App() {
 
       {/* 全域搜尋／跳轉（Cmd/Ctrl+K） */}
       {showPalette && <CommandPalette projects={projects} meName={profile?.display_name || ""}
-        onOpenProject={handleOpen} onGoPage={id=>{ setView("home"); setPage(id); }} onClose={()=>setShowPalette(false)}/>}
+        onOpenProject={handleOpen} onGoPage={id=>{ if (view==="detail") leaveDetail(); setView("home"); changePage(id); }} onClose={()=>setShowPalette(false)}/>}
 
       {/* 🥚 Konami code overlay — 示範用，內容/動畫自己改 */}
       {eggFired && (
@@ -5843,7 +5904,7 @@ export default function App() {
 
       {/* Content */}
       {isDetailView
-        ? <ProjectDetail key={activeProject.id} project={activeProject} isNew={isNew} onUpdate={handleUpdate} onBack={()=>setView("home")} onDelete={handleDelete} allPics={allPics} session={session} profile={profile} onOpenNotif={()=>setShowNotif(true)} notifVersion={notifVersion} initialStep={openStep}/>
+        ? <ProjectDetail key={activeProject.id} project={activeProject} isNew={isNew} onUpdate={handleUpdate} onCheck={queueCheck} saveState={saveStates[activeProject.id]} onRetrySave={retryNow} onBack={handleBack} onDelete={handleDelete} allPics={allPics} session={session} profile={profile} onOpenNotif={()=>setShowNotif(true)} notifVersion={notifVersion} initialStep={openStep}/>
         : page==="overview"
           ? <OverviewPage projects={projects} healthById={healthById} meName={profile?.display_name || ""} onOpenSchedule={(projectId) => handleOpen(projectId, 4)}/>
         : page==="calendar"

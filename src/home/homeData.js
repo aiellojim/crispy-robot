@@ -18,9 +18,12 @@ const LEVEL_RANK = { red: 2, yellow: 1, green: 0 };
 
 /** 逾期未完成：任一批期限已過（< asOf）且完成度未滿 100%。 */
 export function isOverdueOn(p, asOf, pct) {
-  if (pct === 100) return false;
+  if (pct === 100 || (p.info.launchDate && daysBetween(asOf, p.info.launchDate) < 0)) return false; // 已上線不再算逾期，跟健康度同一條規則
   return [p.info.batch1Deadline, p.info.batch2Deadline].some((d) => d && daysBetween(asOf, d) < 0);
 }
+
+/** 時程項目的到期日：里程碑看 deadline、一般任務看結束日；已完成與階段（匯總列）回傳 null。 */
+export const taskDue = (t) => (t.completed || t.kind === "phase" ? null : (t.type === "deadline" ? t.deadline : t.period_end || t.period_start) || null);
 
 /** 即將上線：上線日在 asOf 起 0–30 天內（和舊版卡片同一個定義）。 */
 export const isSoonOn = (p, asOf) => {
@@ -80,9 +83,10 @@ export function needsList(projects, { today, pctOf, healthById = {}, waitingLabe
     }
     if (!codes.has("overdue")) {
       for (const t of p.tasks || []) {
-        if (t.type !== "deadline" || t.completed || !t.deadline) continue;
-        const d = daysBetween(today, t.deadline);
-        if (d !== null && d >= 0 && d <= 7) items.push({ projId: p.id, name, pic, level: "due", text: `任務：${t.name || "未命名"}`, days: d, date: t.deadline });
+        const due = taskDue(t);
+        if (!due) continue;
+        const d = daysBetween(today, due);
+        if (d !== null && d >= 0 && d <= 7) items.push({ projId: p.id, name, pic, level: "due", text: `任務：${t.name || "未命名"}`, days: d, date: due });
       }
     }
   }

@@ -1,13 +1,12 @@
 // 跨專案總覽：所有專案的里程碑放在同一條時間軸上，只看里程碑（不展開任務）。
 // 每列一個專案：左邊健康度、名稱、PIC，右邊時間軸上的菱形＝里程碑、方塊＝批次期限、火箭色＝上線日。
-import { useMemo, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { projectMilestones, milestonesInWindow, daysBetween, addDays } from "./milestones.js";
 import { HEALTH_STYLE } from "../health/fromProject.js";
 import { localTodayIso } from "../schedule/layout.js";
 
 const RANGES = [{ v: 30, label: "30 天" }, { v: 60, label: "60 天" }, { v: 90, label: "90 天" }];
 const BACK = 14;
-const LEFT = 260;
 const ROW = 40;
 const LEVEL_ORDER = { red: 0, yellow: 1, green: 2 };
 const KIND_COLOR = { launch: "var(--accent)", batch: "var(--purple)", milestone: "var(--text-mid)" };
@@ -37,22 +36,29 @@ export default function OverviewPage({ projects, healthById = {}, meName = "", o
   const [ahead, setAhead] = useState(60);
   const [mineOnly, setMineOnly] = useState(false);
   const [alertOnly, setAlertOnly] = useState(false);
-  const pxPerDay = ahead <= 30 ? 22 : ahead <= 60 ? 13 : 9;
+  const boxRef = useRef(null);
+  const [boxW, setBoxW] = useState(0);
+  useEffect(() => { // 時間軸至少撐滿畫面寬度，不在右邊留一塊空白
+    const el = boxRef.current;
+    if (!el) return undefined;
+    const ro = new ResizeObserver(() => setBoxW(el.clientWidth)); ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
+  const LEFT = boxW && boxW < 640 ? 150 : 260;
+  const pxPerDay = Math.max(ahead <= 30 ? 22 : ahead <= 60 ? 13 : 9, (boxW - LEFT - 2) / (BACK + ahead + 1));
   const from = addDays(today, -BACK);
   const span = BACK + ahead;
   const width = (span + 1) * pxPerDay;
   const xOf = (iso) => Math.max(0, Math.min(span, daysBetween(from, iso))) * pxPerDay + pxPerDay / 2;
 
-  const rows = useMemo(() => {
-    const me = meName.trim().toLowerCase();
-    return projects
+  const me = meName.trim().toLowerCase();
+  const rows = projects
       .map((p) => ({ p, h: healthById[p.id], ms: milestonesInWindow(projectMilestones(p, today), today, { back: BACK, ahead }) }))
       .filter((r) => r.ms.length)
       .filter((r) => !mineOnly || (me && (r.p.info.pic || "").trim().toLowerCase() === me))
       .filter((r) => !alertOnly || (r.h && r.h.level !== "green"))
       .sort((a, b) => (LEVEL_ORDER[a.h?.level] ?? 3) - (LEVEL_ORDER[b.h?.level] ?? 3)
         || (a.ms.find((m) => !m.done)?.date || "9").localeCompare(b.ms.find((m) => !m.done)?.date || "9"));
-  }, [projects, healthById, today, ahead, mineOnly, alertOnly, meName]);
 
   // 週刻度：每週一
   const ticks = [];
@@ -62,7 +68,7 @@ export default function OverviewPage({ projects, healthById = {}, meName = "", o
   }
 
   return (
-    <div style={{ padding: "28px 40px", animation: "fadeIn 0.25s ease" }}>
+    <div className="ah-pad" style={{ paddingBlock: 28, animation: "fadeIn 0.25s ease" }}>
       <div style={{ display: "flex", alignItems: "flex-end", justifyContent: "space-between", flexWrap: "wrap", gap: 12, marginBottom: 16 }}>
         <div>
           <h2 style={{ fontSize: 20, fontWeight: 500, color: "var(--text)", margin: "0 0 4px" }}>跨專案里程碑</h2>
@@ -77,6 +83,7 @@ export default function OverviewPage({ projects, healthById = {}, meName = "", o
         </div>
       </div>
 
+      <div ref={boxRef}/>
       {rows.length === 0 ? (
         <div style={{ padding: "48px 12px", textAlign: "center", fontSize: 13, color: "var(--text-mid)", border: "1px dashed var(--border)", borderRadius: 12 }}>
           這段期間沒有符合條件的里程碑。
@@ -108,7 +115,7 @@ export default function OverviewPage({ projects, healthById = {}, meName = "", o
                     fontSize: 13, color: "var(--text)", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", textAlign: "left", flex: 1, minWidth: 0 }}>
                     {p.info.name || "（未命名）"}
                   </button>
-                  {p.info.pic && <span style={{ fontSize: 11, color: "var(--text-subtle)", flexShrink: 0 }}>{p.info.pic}</span>}
+                  {p.info.pic && LEFT > 200 && <span style={{ fontSize: 11, color: "var(--text-subtle)", flexShrink: 0 }}>{p.info.pic}</span>}
                 </div>,
                 <div key={p.id + "r"} style={{ position: "relative", height: ROW, borderBottom: "1px solid var(--border)" }}>
                   {ticks.map((d) => <span key={d} style={{ position: "absolute", left: xOf(d) - pxPerDay / 2, top: 0, bottom: 0, width: 1, background: "var(--border)", opacity: 0.5 }}/>)}
