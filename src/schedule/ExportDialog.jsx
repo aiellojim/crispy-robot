@@ -1,9 +1,9 @@
-// 客戶版匯出視窗：預覽第一頁，並提供 PDF（列印）與 PNG 下載。版面規則見 exportSvg.js。
+// 客戶版匯出視窗：預覽第一頁，並提供 PDF（A4 橫向）與 PNG 下載。版面規則見 exportSvg.js。
 import { useMemo, useState } from "react";
 import { createPortal } from "react-dom";
 import ModalShell from "./ModalShell.jsx";
 import { buildExport, selectCustomerItems } from "./exportSvg.js";
-import { downloadPngs, printPdf, svgDataUrl, safeName } from "./exportFile.js";
+import { downloadPngs, downloadPdf, svgDataUrl, safeName } from "./exportFile.js";
 
 const btn = {
   padding: "8px 16px", borderRadius: 8, fontFamily: "inherit", fontSize: 13, cursor: "pointer",
@@ -26,7 +26,11 @@ export default function ExportDialog({ hotelName, items, deps, cal, today, onClo
     try { await downloadPngs(result.pages, title); } catch (e) { setErr(e.message || "匯出失敗"); }
     setBusy(false);
   };
-  const doPdf = () => { setErr(""); try { printPdf(result.pages, title); } catch (e) { setErr(e.message || "匯出失敗"); } };
+  const doPdf = async () => {
+    setBusy(true); setErr("");
+    try { await downloadPdf(result.pages, title); } catch (e) { setErr(e.message || "匯出失敗"); }
+    setBusy(false);
+  };
 
   return createPortal(
     <div onMouseDown={(e) => { if (e.target === e.currentTarget && !busy) onClose(); }}
@@ -43,7 +47,7 @@ export default function ExportDialog({ hotelName, items, deps, cal, today, onClo
                     <button type="button" disabled={busy} onClick={doPng} style={btn} title={`${safeName(title)}.png`}>
                       {busy ? "產生中…" : `下載 PNG${result.pageCount > 1 ? `（${result.pageCount} 張）` : ""}`}
                     </button>
-                    <button type="button" disabled={busy} onClick={doPdf} style={primary}>匯出 PDF</button>
+                    <button type="button" disabled={busy} onClick={doPdf} style={primary}>{busy ? "產生中…" : "匯出 PDF"}</button>
                   </>
                 )}
               </div>
@@ -65,8 +69,8 @@ export default function ExportDialog({ hotelName, items, deps, cal, today, onClo
               <img alt="匯出預覽" src={svgDataUrl(result.pages[0])} style={{ display: "block", width: "100%", height: "auto" }}/>
             </div>
             <div style={{ margin: "8px 0 0", fontSize: 11, color: "var(--text-subtle)" }}>
-              A3 橫向 · {result.rowCount} 列 · {result.pageCount} 頁{result.pageCount > 1 ? "（預覽為第 1 頁）" : ""}
-              ；PDF 會開啟列印視窗，請選「另存為 PDF」，紙張 A3、邊界「無」。
+              A4 橫向 · {result.rowCount} 列 · {result.pageCount} 頁{result.pageCount > 1 ? "（預覽為第 1 頁）" : ""}
+              ；PDF 直接下載（頁面為圖片，文字無法選取）。
             </div>
           </>
         )}

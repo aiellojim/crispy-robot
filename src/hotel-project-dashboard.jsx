@@ -46,9 +46,11 @@ const SITECHAT_VARIANTS = [
 const sitechatVariantLabel = (v) => v ? (SITECHAT_VARIANTS.find(o=>o.value===v)?.label || v) : "標準";
 // ACA 表單規格（2026-12-15）：projects.aca_variant，空字串 = 標準規格，做法比照上面的 SiteChat 規格。
 // 資料庫存代碼（mhr_fb），改顯示名稱只動這裡的 label。ACA basic settings 表單讀同一個欄位，
-// 依代碼加上該客戶專屬的分頁與說明（mhr_fb = Checklist、Our suggested scenarios、Max guests per table）。
+// 依代碼加上該客戶專屬的分頁與說明（mhr_fb = Checklist、Our suggested scenarios、Max guests per table；
+// xinglian = Caller Verification 分頁，資料存 aca_verification_rules）。
 const ACA_VARIANTS = [
   { value:"mhr_fb", label:"MHR F&B" },
+  { value:"xinglian", label:"興聯科技" },
 ];
 const acaVariantLabel = (v) => v ? (ACA_VARIANTS.find(o=>o.value===v)?.label || v) : "標準";
 const COUNTRIES    = ["台灣", "日本", "新加坡", "印尼", "馬來西亞", "澳洲", "美國", "其他"];

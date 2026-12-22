@@ -1,5 +1,5 @@
-// 客戶版時程匯出：把「客戶可見」的時程項目畫成 A3 橫向的 SVG（一頁一張，列太多時自動分頁）。
-// 純函式、不碰 DOM：UI 端把回傳的 SVG 字串轉成 PDF（列印）或 PNG。
+// 客戶版時程匯出：把「客戶可見」的時程項目畫成 1:√2 橫向（A3／A4 比例）的 SVG（一頁一張，列太多時自動分頁）。
+// 純函式、不碰 DOM：UI 端把回傳的 SVG 字串轉成 PDF（A4 橫向）或 PNG。
 //
 // 內容規則（客戶看得到什麼）：
 //  - 只含 isInternal = false 的任務與里程碑；內部項目、備註、負責人、進度以外的內部資訊一律不畫。
@@ -12,7 +12,7 @@ import { buildRows } from './tree.js';
 import { toDayNumber, fromDayNumber } from './dates.js';
 import { routeFS, toPath, arrowHead } from './arrows.js';
 
-export const PAGE = { w: 1587, h: 1123 }; // A3 橫向，96 dpi（420 × 297 mm）
+export const PAGE = { w: 1587, h: 1123 }; // 1:√2 橫向（A3 為 420 × 297 mm @96dpi；PDF 以 A4 橫向輸出，比例相同）
 const M = 40;
 const NAME_W = 360;
 const DATE_W = 84;
