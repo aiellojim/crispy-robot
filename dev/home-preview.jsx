@@ -5,7 +5,7 @@
 // 用法：preview 網址後面加 /dev/home-preview.html；本機 npm run dev 後開 http://localhost:5173/dev/home-preview.html
 import { useState, useMemo, useEffect } from "react";
 import { createRoot } from "react-dom/client";
-import { HomeV1, HomeV2, UiVersionToggle } from "../src/hotel-project-dashboard.jsx";
+import { HomeV1, HomeV2, HomeV3 } from "../src/hotel-project-dashboard.jsx";
 import { useUiVersion } from "../src/home/uiVersion.js";
 import { healthOfProject } from "../src/health/fromProject.js";
 import { localTodayIso } from "../src/schedule/layout.js";
@@ -49,36 +49,34 @@ const PROJECTS = [
 ];
 
 function Preview() {
-  const [ui, setUi] = useUiVersion();
+  const [, setUi] = useUiVersion();
+  const [ver, setVer] = useState("v3"); // 三版對照只在這頁有；正式 App 的切換仍是新版／舊版
+  useEffect(() => { setUi(ver === "v1" ? "old" : "new"); document.documentElement.dataset.canvas = ver === "v2" ? "contour" : ""; }, [ver, setUi]);
   const [theme, setTheme] = useState("light");
   const [me, setMe] = useState("Jim");
   useEffect(() => { document.documentElement.setAttribute("data-theme", theme); }, [theme]);
   const healthById = useMemo(() => Object.fromEntries(PROJECTS.map((p) => [p.id, healthOfProject(p, { today })])), []);
-  const open = (id) => alert(`點到了：${PROJECTS.find((p) => p.id === id)?.info.name}（正式版會開專案頁）`);
-  const globeState = (() => {
-    const why = [];
-    if (!window.matchMedia("(min-width: 761px)").matches) why.push("視窗太窄");
-    if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) why.push("減少動態效果");
-    try { const c = document.createElement("canvas"); if (!(c.getContext("webgl2") || c.getContext("webgl"))) why.push("沒有 WebGL"); } catch { why.push("沒有 WebGL"); }
-    return why.length ? `不載入（${why.join("、")}）` : "載入";
-  })();
+  const [msg, setMsg] = useState("");
+  const say = (m) => { setMsg(m); setTimeout(() => setMsg(""), 2200); };
+  const open = (id) => say(`正式版會開啟「${PROJECTS.find((p) => p.id === id)?.info.name}」的專案頁`);
   const btn = { border: "1px solid var(--border)", background: "var(--surface)", color: "var(--text)", borderRadius: 8, padding: "6px 10px", fontFamily: "inherit", fontSize: 12, cursor: "pointer" };
   return (
     <div>
-      <div style={{ position: "sticky", top: 0, zIndex: 10, display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap", padding: "10px 16px",
+      <div data-app-header style={{ position: "sticky", top: 0, zIndex: 10, display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap", padding: "10px 16px",
         background: "var(--surface)", borderBottom: "1px solid var(--border)", fontSize: 12, color: "var(--text-mid)" }}>
         <b style={{ color: "var(--accent-text)" }}>預覽專用假資料</b>
         <span>不是正式資料；正式版請登入 preview 首頁看。</span>
         <span style={{ marginLeft: "auto", display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
-          <UiVersionToggle ui={ui} setUi={setUi}/>
+          {[["v3", "這次改版"], ["v2", "上一版"], ["v1", "舊版"]].map(([k, l]) => (
+            <button key={k} aria-pressed={ver === k} onClick={() => setVer(k)} style={{ ...btn, ...(ver === k ? { borderColor: "var(--accent)", color: "var(--accent-text)", fontWeight: 600 } : null) }}>{l}</button>
+          ))}
           <button style={btn} onClick={() => setTheme((t) => (t === "light" ? "dark" : "light"))}>{theme === "light" ? "切深色" : "切淺色"}</button>
-          <span title="地球只在桌機寬度、沒開減少動態效果、瀏覽器支援 WebGL 時載入">地球：{globeState}</span>
           <button style={btn} onClick={() => setMe((m) => (m ? "" : "Jim"))}>{me ? "登入者：Jim" : "登入者：無專案"}</button>
         </span>
       </div>
-      {ui === "new"
-        ? <HomeV2 projects={PROJECTS} healthById={healthById} meName={me} onOpen={open} onDelete={() => {}} onOpenNotif={() => alert("通知設定")}/>
-        : <HomeV1 projects={PROJECTS} healthById={healthById} meName={me} onOpen={open} onDelete={() => {}} onOpenNotif={() => alert("通知設定")}/>}
+      {(() => { const H = { v1: HomeV1, v2: HomeV2, v3: HomeV3 }[ver];
+        return <H key={ver} projects={PROJECTS} healthById={healthById} meName={me} onOpen={open} onDelete={() => {}} onOpenNotif={() => say("會開啟通知設定")}/>; })()}
+      {msg && <div role="status" style={{ position: "fixed", left: "50%", bottom: 24, transform: "translateX(-50%)", zIndex: 99, background: "var(--text)", color: "var(--bg)", borderRadius: 8, padding: "10px 16px", fontSize: 13 }}>{msg}</div>}
     </div>
   );
 }

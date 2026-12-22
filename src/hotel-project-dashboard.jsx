@@ -5,6 +5,7 @@ import OrganicLoader from "./OrganicLoader.jsx";
 import SchedulePage from "./schedule/SchedulePage.jsx";
 import OverviewPage from "./overview/OverviewPage.jsx";
 import HomePageV2 from "./home/HomePageV2.jsx";
+import HomePageV3 from "./home/HomePageV3.jsx";
 import { useUiVersion } from "./home/uiVersion.js";
 import { useIme } from "./ime.js";
 import { healthOfProject, HEALTH_STYLE } from "./health/fromProject.js";
@@ -2269,6 +2270,24 @@ export function HomeV2({ projects, healthById, meName, onOpen, onDelete, onOpenN
       onOpen={onOpen} onOpenNotif={onOpenNotif}
       renderCard={(proj) => <ProjectCard proj={proj} health={healthById[proj.id]} onOpen={onOpen} onDelete={onDelete}/>}/>
   );
+}
+
+// 各區塊完成數（與 ProjectCard／calcPct 同一套規則），給新版首頁卡片的分段進度條用。
+const sectionStats = (proj) => {
+  const { hasAva, hasAca, hasGw, hasTmsp, hasIptv } = getFlags(proj.info.products, proj.info.integrations);
+  const out = [];
+  if (hasAva) out.push({ label:"基礎設定", done:BASIC_ITEMS.filter(k => proj.basicChecked[k]).length, total:BASIC_ITEMS.length });
+  if (hasAva||hasGw) out.push({ label:"KMS 及後端", done:Object.entries(proj.faqChecked).filter(([k,v])=>v&&(k!==FAQ_TV_ITEM||hasIptv)).length, total:FAQ_ITEMS.length-(hasIptv?0:1) });
+  if (hasAca) out.push({ label:"ACA", done:proj.basicChecked[ACA_ITEM]?1:0, total:1 });
+  if (hasTmsp) out.push({ label:"TMS Pro", done:proj.basicChecked[TMSP_ITEM]?1:0, total:1 });
+  if (hasAva||hasGw) out.push({ label:"第二批", done:(hasAva?BATCH2_ITEMS.filter(i=>proj.batch2Checked[i]).length:0)+(hasGw&&proj.batch2Checked[GW_ITEM]?1:0), total:(hasAva?BATCH2_ITEMS.length:0)+(hasGw?1:0) });
+  return out;
+};
+// 2026-12-22 改版：版面見 src/home/HomePageV3.jsx。HomeV2 保留給 dev/home-preview 對照用。
+export function HomeV3({ projects, healthById, meName, onOpen, onDelete, onOpenNotif }) {
+  const remove = async (p) => { if (await askConfirm({ title:"移除專案", message:`確定要移除「${p.info.name||"此專案"}」嗎？`, confirmLabel:"移除" })) onDelete(p.id); };
+  return <HomePageV3 meName={meName} projects={projects} healthById={healthById} today={localTodayIso()} kit={{ ...homeKit, sectionStats }}
+    onOpen={onOpen} onOpenNotif={onOpenNotif} onRemove={remove}/>;
 }
 
 // 新舊版首頁切換（header 右上，主題切換旁邊）。2026-12-17 Jim：不分週慢慢換，直接給切換。
@@ -5632,7 +5651,7 @@ export default function App() {
 
       {/* Global header — always visible */}
       {!isDetailView && (
-        <div style={{ ...GLASS,
+        <div data-app-header style={{ ...GLASS,
           borderBottom:`1px solid ${C.border}`, position:"sticky", top:0, zIndex:10000 }}>
           {/* Top bar */}
           <div style={{ padding:"0 40px", display:"flex", alignItems:"center", justifyContent:"space-between", height:60 }}>
@@ -5830,7 +5849,7 @@ export default function App() {
         : page==="calendar"
           ? <CalendarPage projects={projects} allTasks={allTasks} accessToken={session?.access_token} onOpenSchedule={(projectId) => handleOpen(projectId, 4)}/>
           : uiVersion === "new"
-          ? <HomeV2 meName={profile?.display_name || ""} projects={projects} healthById={healthById} onOpen={handleOpen} onDelete={handleDelete} onOpenNotif={()=>setShowNotif(true)}/>
+          ? <HomeV3 meName={profile?.display_name || ""} projects={projects} healthById={healthById} onOpen={handleOpen} onDelete={handleDelete} onOpenNotif={()=>setShowNotif(true)}/>
           : <HomePage meName={profile?.display_name || ""} projects={projects} healthById={healthById} onNew={handleNew} onOpen={handleOpen} onDelete={handleDelete} allPics={allPics} onOpenNotif={()=>setShowNotif(true)}/>
       }
     </div>

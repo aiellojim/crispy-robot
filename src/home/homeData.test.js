@@ -66,3 +66,18 @@ test("sortProjects puts empty values last in both directions", () => {
   const hb = { b: { level: "red" }, c: { level: "yellow" } };
   assert.deepEqual(sortProjects(list, { key: "health", dir: -1, pctOf, healthById: hb }).map((p) => p.id), ["b", "c", "a"]);
 });
+
+test('regionDetail：各燈號數、最急的專案在前', async () => {
+  const { regionDetail } = await import('./homeData.js');
+  const P = (id, region, launchDate) => ({ id, info: { name: id, region, launchDate } });
+  const [r] = regionDetail([P('a', '台灣', '2027-01-01'), P('b', '台灣', '2027-02-01')], { healthById: { b: { level: 'red' } } });
+  assert.deepEqual([r.count, r.red, r.yellow, r.green, r.level], [2, 1, 0, 1, 'red']);
+  assert.equal(r.projects[0].id, 'b');
+});
+test('launchLanes：過期批次標 late，已完成的專案不標', async () => {
+  const { launchLanes } = await import('./homeData.js');
+  const p = { id: 'a', info: { name: 'a', region: '台灣', launchDate: '2026-12-30', batch1Deadline: '2026-12-20', batch2Deadline: '2026-12-25' } };
+  const [l] = launchLanes([p], { today: '2026-12-22', pctOf: () => 40 });
+  assert.deepEqual(l.marks.map((m) => [m.label, m.days, m.late]), [['第一批', -2, true], ['第二批', 3, false]]);
+  assert.deepEqual(launchLanes([p], { today: '2026-12-22', pctOf: () => 100 })[0].marks.map((m) => m.label), ['第二批']);
+});

@@ -144,3 +144,33 @@ export function sortProjects(list, { key, dir = 1, pctOf, healthById = {} }) {
     return c * dir;
   });
 }
+
+/** 地球與地區清單用（V3）：每個地區的專案數、各燈號數、專案（最急的在前）。 */
+export function regionDetail(projects, { healthById = {} } = {}) {
+  const m = new Map();
+  for (const p of projects) {
+    const region = regionOf(p) || "未填";
+    if (!m.has(region)) m.set(region, { region, count: 0, red: 0, yellow: 0, green: 0, projects: [] });
+    const r = m.get(region), level = healthById[p.id]?.level || "green";
+    r.count += 1; r[level] += 1;
+    r.projects.push({ id: p.id, name: p.info.name || "（未命名）", level, launch: p.info.launchDate || "" });
+  }
+  for (const r of m.values()) {
+    r.level = r.red ? "red" : r.yellow ? "yellow" : "green";
+    r.projects.sort((a, b) => LEVEL_RANK[b.level] - LEVEL_RANK[a.level] || (a.launch || "9").localeCompare(b.launch || "9"));
+  }
+  return [...m.values()].sort((a, b) => b.count - a.count || a.region.localeCompare(b.region));
+}
+
+/** 上線時程表的一列：窗內的批次期限與上線日。late = 已過期限且資料還沒收齊，畫在最左邊。 */
+export function launchLanes(projects, { today, days = 28, healthById = {}, pctOf }) {
+  const byId = new Map(projects.map((p) => [p.id, p]));
+  return upcomingLaunches(projects, { today, days, healthById }).map((u) => {
+    const p = byId.get(u.projId), pct = pctOf(p);
+    const marks = [["第一批", p.info.batch1Deadline], ["第二批", p.info.batch2Deadline]]
+      .map(([label, date]) => ({ label, date, days: daysBetween(today, date) }))
+      .filter((x) => x.days !== null && x.days < days && (x.days >= 0 || pct < 100))
+      .map((x) => ({ ...x, late: x.days < 0 }));
+    return { ...u, pct, marks };
+  });
+}

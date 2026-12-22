@@ -86,3 +86,10 @@
   - 預覽頁：`dev/loader-preview.html`（僅開發用，不進 build），改 loader 後先在這頁看效果。
   - 還原點：git tag `before-organic-loader-2026-10-06`。
 - `customer-portal/Dashboard.jsx`：**不存在於本 repo**（2026-07-03 查證），位置未確認。
+
+## 首頁改版第三版（2026-12-22，branch `claude/home-redesign-v3`，先上 preview）
+- `src/home/HomePageV3.jsx`（版面）、`homeV3Css.js`（樣式）、`GlobeStage.jsx`（地球）、`regionTime.js`（各地區當地時間、太陽位置）；資料整理仍在 `homeData.js`（新增 `regionDetail`、`launchLanes`）。App 的「新版」改用 `HomeV3`；`HomeV2`／`HomePageV2.jsx`／`ProjectGlobe.jsx` 只剩 `dev/home-preview` 對照用，定案後可刪。
+- 顏色規則：橘色只給品牌與可操作的東西；紅黃綠只給健康度；其他一律中性色。
+- 地球：一節柱子＝一個專案，顏色＝該專案健康度；日夜面依現在時間；只在轉動／換主題／改資料時重畫。
+- 背景：`public/canvas/terrain-{light,dark}.webp`，由 `dev/terrain-render.html` 算 3D 地形輸出，執行時不佔 GPU。
+- 卡片的分段進度來自巨檔 `sectionStats()`，分母規則必須跟 `calcTotal` 一致。
