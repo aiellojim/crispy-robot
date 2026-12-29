@@ -1,7 +1,7 @@
 {
   "id": "aca",
   "name": "ACA 標準時程",
-  "version": 3,
+  "version": 4,
   "kickoffId": "CORE01",
   "goLiveId": "CORE04",
   "stages": [
@@ -313,7 +313,7 @@
       "id": "XV02",
       "module": "XViewer",
       "stage": "設定與開發",
-      "name": "X-Viewer 需求登錄帳號提供（2 組）",
+      "name": "X-Viewer 需求登錄帳號提供",
       "kind": "task",
       "days": 5,
       "preds": [],
@@ -343,19 +343,6 @@
       "customerVisible": false,
       "condition": null,
       "note": "原範本只接帳號提供；加上功能設定配置，避免它沒有後續"
-    },
-    {
-      "id": "XV04",
-      "module": "XViewer",
-      "stage": "設定與開發",
-      "name": "開單與留言情境、蒐集欄位與格式提供",
-      "kind": "task",
-      "days": 5,
-      "preds": [],
-      "owner": "客戶",
-      "customerVisible": true,
-      "condition": null,
-      "note": "沒有前置＝從 Kick-off 當天開始（原因見「v3 新增模組」第 4 點）；原範本沒有後續，這裡接到第一輪 UAT"
     },
     {
       "id": "TMSP02",
@@ -817,10 +804,6 @@
         },
         {
           "ref": "XV03",
-          "lag": 0
-        },
-        {
-          "ref": "XV04",
           "lag": 0
         }
       ],

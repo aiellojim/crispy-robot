@@ -28,7 +28,7 @@ const task = (id, stage, days, preds, module = '核心', over = {}) => ({
 test('ACA 範本檔：通過驗證，沒有錯誤也沒有警告', () => {
   const { errors, warnings } = validateTemplate(ACA);
   assert.deepEqual(errors, []); assert.deepEqual(warnings, []);
-  assert.equal(ACA.items.length, 59);
+  assert.equal(ACA.items.length, 58);
   assert.ok(!ACA.items.some((i) => i.id === 'ACA04'), 'KMS 使用者權限設定已移到 KMS 模組，ACA04 不再使用');
 });
 
@@ -54,14 +54,14 @@ test('ACA 範本：各模組加選後的項目數，ACA08／ACA11 的前置，�
   const count = (products, integrations = []) => expandTemplates(ACA, { products, integrations }).items.length;
   assert.equal(count(['ACA']), 18);
   assert.equal(count(['ACA', 'KMS']), 22);
-  assert.equal(count(['ACA', 'XViewer']), 22);
+  assert.equal(count(['ACA', 'XViewer']), 21);
   assert.equal(count(['ACA', '客製開發']), 23);
   assert.equal(count(['ACA', '壓測']), 30);
   const all = expandTemplates(ACA, { products: ['ACA', 'KMS', 'XViewer', '客製開發', '壓測'], integrations: ['PBX'] });
-  assert.equal(all.items.length, 45);
+  assert.equal(all.items.length, 44);
   assert.deepEqual(all.stages.map((s) => s.name), ['啟動', '資料收集', '設定與開發', '客製開發', '串接', '壓測與 Review', '測試與 UAT', '上線']);
   const byId = new Map(all.items.map((i) => [i.id, i]));
-  assert.deepEqual(byId.get('ACA08').preds.map((p) => p.pred).sort(), ['ACA03', 'ACA05', 'ACA07', 'ACA14', 'KMS04', 'ST12', 'XV03', 'XV04']);
+  assert.deepEqual(byId.get('ACA08').preds.map((p) => p.pred).sort(), ['ACA03', 'ACA05', 'ACA07', 'ACA14', 'KMS04', 'ST12', 'XV03']);
   assert.deepEqual(byId.get('ACA11').preds.map((p) => p.pred).sort(), ['ACA06', 'ACA10', 'CD05']);
   assert.deepEqual(byId.get('ST04').preds, [{ pred: 'ST03', lag: -1 }]);
   assert.deepEqual(byId.get('ST06').preds.map((p) => p.pred).sort(), ['ST04', 'ST05']);
