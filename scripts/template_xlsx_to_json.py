@@ -2,7 +2,7 @@
 """把「範本填寫表」(xlsx) 轉成 src/schedule/templates/<id>.json。
 
 用法：
-  python3 scripts/template_xlsx_to_json.py docs/templates/aca-template-input-v2.xlsx src/schedule/templates/aca.json \
+  python3 scripts/template_xlsx_to_json.py docs/templates/aca-template-input-v4.xlsx src/schedule/templates/aca.json \
       --id aca --name "ACA 標準時程"
 
 需要 openpyxl（pip install openpyxl）。xlsx 只讀「範本項目」分頁，欄位：

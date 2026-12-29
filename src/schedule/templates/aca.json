@@ -1,7 +1,7 @@
 {
   "id": "aca",
   "name": "ACA 標準時程",
-  "version": 2,
+  "version": 3,
   "kickoffId": "CORE01",
   "goLiveId": "CORE04",
   "stages": [
@@ -100,6 +100,45 @@
       "customerVisible": true,
       "condition": null,
       "note": "沒有前置＝從 Kick-off 當天開始（原因見「v3 新增模組」第 4 點）；歸在資料收集階段（客戶準備題組），壓測階段才會從跑壓測那天開始"
+    },
+    {
+      "id": "TMSP01",
+      "module": "TMSP",
+      "stage": "資料收集",
+      "name": "TMS Pro 資料提供（使用者帳號／公共空間／房號）",
+      "kind": "task",
+      "days": 5,
+      "preds": [],
+      "owner": "客戶",
+      "customerVisible": true,
+      "condition": null,
+      "note": "v4 新增（依北投／南港老爺時程）"
+    },
+    {
+      "id": "GW01",
+      "module": "GW",
+      "stage": "資料收集",
+      "name": "GuestWeb 送物／維修項目清單提供",
+      "kind": "task",
+      "days": 5,
+      "preds": [],
+      "owner": "客戶",
+      "customerVisible": true,
+      "condition": null,
+      "note": "v4 新增（依北投／南港老爺時程）"
+    },
+    {
+      "id": "SC01",
+      "module": "SiteChat",
+      "stage": "資料收集",
+      "name": "SiteChat 資料提供（介面色號／FAQ 卡片內容）",
+      "kind": "task",
+      "days": 5,
+      "preds": [],
+      "owner": "客戶",
+      "customerVisible": true,
+      "condition": null,
+      "note": "v4 新增（依北投／南港老爺時程）"
     },
     {
       "id": "ACA03",
@@ -317,6 +356,78 @@
       "customerVisible": true,
       "condition": null,
       "note": "沒有前置＝從 Kick-off 當天開始（原因見「v3 新增模組」第 4 點）；原範本沒有後續，這裡接到第一輪 UAT"
+    },
+    {
+      "id": "TMSP02",
+      "module": "TMSP",
+      "stage": "設定與開發",
+      "name": "TMS Pro 方案啟動與後台設定",
+      "kind": "task",
+      "days": 3,
+      "preds": [
+        {
+          "ref": "TMSP01",
+          "lag": 0
+        }
+      ],
+      "owner": "Aiello",
+      "customerVisible": false,
+      "condition": null,
+      "note": "v4 新增（依北投／南港老爺時程）"
+    },
+    {
+      "id": "GW02",
+      "module": "GW",
+      "stage": "設定與開發",
+      "name": "GuestWeb 後台設定",
+      "kind": "task",
+      "days": 3,
+      "preds": [
+        {
+          "ref": "GW01",
+          "lag": 0
+        }
+      ],
+      "owner": "Aiello",
+      "customerVisible": false,
+      "condition": null,
+      "note": "v4 新增（依北投／南港老爺時程）"
+    },
+    {
+      "id": "SC02",
+      "module": "SiteChat",
+      "stage": "設定與開發",
+      "name": "SiteChat 設定",
+      "kind": "task",
+      "days": 3,
+      "preds": [
+        {
+          "ref": "SC01",
+          "lag": 0
+        }
+      ],
+      "owner": "Aiello",
+      "customerVisible": false,
+      "condition": null,
+      "note": "v4 新增（依北投／南港老爺時程）"
+    },
+    {
+      "id": "GW03",
+      "module": "GW",
+      "stage": "設定與開發",
+      "name": "GuestWeb 外觀與內容設計",
+      "kind": "task",
+      "days": 5,
+      "preds": [
+        {
+          "ref": "GW02",
+          "lag": 0
+        }
+      ],
+      "owner": "客戶",
+      "customerVisible": true,
+      "condition": null,
+      "note": "v4 新增（依北投／南港老爺時程）"
     },
     {
       "id": "CD01",
@@ -747,6 +858,18 @@
         {
           "ref": "ACA09",
           "lag": 0
+        },
+        {
+          "ref": "TMSP04",
+          "lag": 0
+        },
+        {
+          "ref": "GW05",
+          "lag": 0
+        },
+        {
+          "ref": "SC04",
+          "lag": 0
         }
       ],
       "owner": "Aiello / 客戶",
@@ -817,6 +940,114 @@
       "note": ""
     },
     {
+      "id": "TMSP03",
+      "module": "TMSP",
+      "stage": "測試與 UAT",
+      "name": "TMS Pro 功能測試（含開單流程）",
+      "kind": "task",
+      "days": 3,
+      "preds": [
+        {
+          "ref": "TMSP02",
+          "lag": 0
+        }
+      ],
+      "owner": "客戶",
+      "customerVisible": true,
+      "condition": null,
+      "note": "v4 新增（依北投／南港老爺時程）"
+    },
+    {
+      "id": "TMSP04",
+      "module": "TMSP",
+      "stage": "測試與 UAT",
+      "name": "TMS Pro 依回饋修正",
+      "kind": "task",
+      "days": 2,
+      "preds": [
+        {
+          "ref": "TMSP03",
+          "lag": 0
+        }
+      ],
+      "owner": "Aiello",
+      "customerVisible": true,
+      "condition": null,
+      "note": "v4 新增（依北投／南港老爺時程）"
+    },
+    {
+      "id": "GW04",
+      "module": "GW",
+      "stage": "測試與 UAT",
+      "name": "GuestWeb 功能測試（含開單流程）",
+      "kind": "task",
+      "days": 3,
+      "preds": [
+        {
+          "ref": "GW03",
+          "lag": 0
+        }
+      ],
+      "owner": "客戶",
+      "customerVisible": true,
+      "condition": null,
+      "note": "v4 新增（依北投／南港老爺時程）"
+    },
+    {
+      "id": "GW05",
+      "module": "GW",
+      "stage": "測試與 UAT",
+      "name": "GuestWeb 依回饋修正",
+      "kind": "task",
+      "days": 2,
+      "preds": [
+        {
+          "ref": "GW04",
+          "lag": 0
+        }
+      ],
+      "owner": "Aiello",
+      "customerVisible": true,
+      "condition": null,
+      "note": "v4 新增（依北投／南港老爺時程）"
+    },
+    {
+      "id": "SC03",
+      "module": "SiteChat",
+      "stage": "測試與 UAT",
+      "name": "SiteChat 功能測試（含開單流程）",
+      "kind": "task",
+      "days": 3,
+      "preds": [
+        {
+          "ref": "SC02",
+          "lag": 0
+        }
+      ],
+      "owner": "客戶",
+      "customerVisible": true,
+      "condition": null,
+      "note": "v4 新增（依北投／南港老爺時程）"
+    },
+    {
+      "id": "SC04",
+      "module": "SiteChat",
+      "stage": "測試與 UAT",
+      "name": "SiteChat 依回饋修正",
+      "kind": "task",
+      "days": 2,
+      "preds": [
+        {
+          "ref": "SC03",
+          "lag": 0
+        }
+      ],
+      "owner": "Aiello",
+      "customerVisible": true,
+      "condition": null,
+      "note": "v4 新增（依北投／南港老爺時程）"
+    },
+    {
       "id": "CORE05",
       "module": "核心",
       "stage": "上線",
@@ -845,6 +1076,10 @@
         {
           "ref": "CORE05",
           "lag": -1
+        },
+        {
+          "ref": "GW06",
+          "lag": 0
         }
       ],
       "owner": "客戶",
@@ -887,6 +1122,24 @@
       "customerVisible": true,
       "condition": null,
       "note": ""
+    },
+    {
+      "id": "GW06",
+      "module": "GW",
+      "stage": "上線",
+      "name": "QR code 立卡確認與印製",
+      "kind": "task",
+      "days": 10,
+      "preds": [
+        {
+          "ref": "GW05",
+          "lag": 0
+        }
+      ],
+      "owner": "客戶",
+      "customerVisible": true,
+      "condition": null,
+      "note": "v4 新增（依北投／南港老爺時程）"
     }
   ]
 }

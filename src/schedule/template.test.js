@@ -28,7 +28,7 @@ const task = (id, stage, days, preds, module = '核心', over = {}) => ({
 test('ACA 範本檔：通過驗證，沒有錯誤也沒有警告', () => {
   const { errors, warnings } = validateTemplate(ACA);
   assert.deepEqual(errors, []); assert.deepEqual(warnings, []);
-  assert.equal(ACA.items.length, 45);
+  assert.equal(ACA.items.length, 59);
   assert.ok(!ACA.items.some((i) => i.id === 'ACA04'), 'KMS 使用者權限設定已移到 KMS 模組，ACA04 不再使用');
 });
 
@@ -299,4 +299,16 @@ test('planTemplate：沒選到的模組不會出現在計畫；階段若全空�
   const p = planTemplate({ templates: ACA, selection: { products: ['AVA'] }, mode: 'forward', kickoff: '2026-12-14', cal: CAL });
   assert.deepEqual(p.rows.filter((r) => r.kind === 'phase').map((r) => r.name), ['啟動', '上線']);
   assert.equal(p.rows.length, 2 + 5);
+});
+
+test('ACA 範本：TMSP／GW／SiteChat 各自有獨立的測試與修正，只帶出選到的產品', () => {
+  const ids = (products) => new Set(expandTemplates(ACA, { products, integrations: [] }).items.map((i) => i.id));
+  assert.equal(ids(['ACA', 'TMSP']).size, 18 + 4);
+  assert.equal(ids(['ACA', 'GW']).size, 18 + 6);
+  assert.equal(ids(['ACA', 'SiteChat']).size, 18 + 4);
+  assert.ok(!ids(['ACA', 'TMSP']).has('SC03'));
+  const all = expandTemplates(ACA, { products: ['ACA', 'TMSP', 'GW', 'SiteChat'], integrations: [] });
+  const byId = new Map(all.items.map((i) => [i.id, i]));
+  for (const id of ['TMSP04', 'GW05', 'SC04']) assert.ok(byId.get('ACA10').preds.some((p) => p.pred === id), id);
+  assert.ok(byId.get('CORE02').preds.some((p) => p.pred === 'GW06'));
 });

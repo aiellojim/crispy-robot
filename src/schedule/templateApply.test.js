@@ -25,8 +25,8 @@ test('selectionFromInfo：缺值時給空陣列，且是複本', () => {
   assert.deepEqual(info.products, ['ACA']);
 });
 
-test('selectableModules／applicableTemplates：ACA 範本列出 ACA、KMS、XVIEWER、客製開發、壓測與 PBX；沒選任何一個就不適用', () => {
-  assert.deepEqual(selectableModules([ACA]), { products: ['ACA', '壓測', 'KMS', 'XVIEWER', '客製開發'], integrations: ['PBX'] });
+test('selectableModules／applicableTemplates：ACA 範本列出 ACA、壓測、TMSP、GW、SITECHAT、KMS、XVIEWER、客製開發與 PBX；沒選任何一個就不適用', () => {
+  assert.deepEqual(selectableModules([ACA]), { products: ['ACA', '壓測', 'TMSP', 'GW', 'SITECHAT', 'KMS', 'XVIEWER', '客製開發'], integrations: ['PBX'] });
   assert.equal(applicableTemplates([ACA], { products: ['ACA'] }).length, 1);
   assert.equal(applicableTemplates([ACA], { products: ['aca'] }).length, 1);
   assert.equal(applicableTemplates([ACA], { products: ['AVA'], integrations: ['PBX'] }).length, 0);
