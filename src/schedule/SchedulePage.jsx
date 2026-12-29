@@ -19,6 +19,9 @@ import ExportDialog from "./ExportDialog.jsx";
 import ShiftPreview from "./ShiftPreview.jsx";
 import TemplateDialog from "./TemplateDialog.jsx";
 import BaselineDialog from "./BaselineDialog.jsx";
+import BatchDeleteDialog from "./BatchDeleteDialog.jsx";
+import { expandSelection, toggleSelection, planDelete } from "./batchDelete.js";
+import { applyDelete } from "./deleteApply.js";
 import { saveBaseline, loadBaselineInfo } from "./baseline.js";
 import { TEMPLATES } from "./templates/index.js";
 import { CTA_CLASS } from "../glassFx.js";
@@ -62,6 +65,11 @@ export default function SchedulePage({ db, projectId, region, info, tasks, glass
   });
   const hlOn = (unit, from) => hl?.unit === unit && hl.from === from;
   const [exporting, setExporting] = useState(false);
+  // 批次刪除：selection 非 null = 勾選模式；換專案時自動離開
+  const [selState, setSelState] = useState({ key: "", ids: null });
+  const selection = selState.key === projectId ? selState.ids : null;
+  const setSelection = (ids) => setSelState({ key: projectId, ids });
+  const [deletePlan, setDeletePlan] = useState(null); // 預覽視窗內容
   const [applyingTpl, setApplyingTpl] = useState(false); // 套用標準範本視窗（3b）
   const calKey = `${region || ""}|${projectId}`;
   const [calState, setCalState] = useState({ key: "", status: "loading", regionRows: [], projectRows: [], error: "" });
@@ -368,22 +376,41 @@ export default function SchedulePage({ db, projectId, region, info, tasks, glass
     patchTasks(entries);
     showToast({ msg: `已順延 ${plan.moves.length} 個項目`, undo });
   };
+  // 寫入刪除（單一交易），成功後同步畫面狀態
+  const runDelete = async (plan) => {
+    const res = await applyDelete(db, projectId, plan);
+    const gone = new Set(plan.ids), touched = new Set(plan.touched), lags = new Map(plan.update.map((u) => [u.id, u.lag]));
+    onTasksChange((prev) => prev.filter((t) => !gone.has(t.id)).map((t) => (gone.has(t.parent_id) ? { ...t, parent_id: null } : t)));
+    changeDeps((rows) => [
+      ...rows.filter((d) => !touched.has(d.id)).map((d) => (lags.has(d.id) ? { ...d, lag: lags.get(d.id) } : d)),
+      ...res.deps.map(normalizeDep),
+    ]);
+    if (impactId && gone.has(impactId)) setImpactId(null);
+  };
   const deleteCurrent = async () => {
     const id = editor.form.id;
+    if (dep.status !== "ready") throw new Error("相依資料尚未載入，請重新整理頁面後再刪除");
+    const plan = planDelete({ items, deps: depRows, ids: [id] });
     const kids = items.filter((i) => i.parentId === id).length;
-    const nDeps = depRows.filter((d) => d.pred === id || d.succ === id).length;
+    const nLinks = plan.add.length + plan.update.length;
     const ok = await confirm({
       title: "刪除項目",
-      message: `確定要刪除「${editor.form.name || "（未命名）"}」嗎？${kids ? `底下的 ${kids} 個項目會移到最上層。` : ""}${nDeps ? `與它相關的 ${nDeps} 條相依也會一併移除。` : ""}此操作無法還原。`,
+      message: `確定要刪除「${editor.form.name || "（未命名）"}」嗎？${kids ? `底下的 ${kids} 個項目會移到最上層。` : ""}${plan.touched.length ? `與它相關的 ${plan.touched.length} 條相依會移除${nLinks ? `，前後任務重接 ${nLinks} 條` : ""}。` : ""}此操作無法還原。`,
       confirmLabel: "刪除",
     });
     if (!ok) return false;
-    const { error } = await db.from("tasks").delete().eq("id", id);
-    if (error) throw new Error(error.message || "刪除失敗");
-    onTasksChange((prev) => prev.filter((t) => t.id !== id).map((t) => (t.parent_id === id ? { ...t, parent_id: null } : t)));
-    changeDeps((rows) => rows.filter((d) => d.pred !== id && d.succ !== id)); // 資料庫端由外鍵 on delete cascade 一併刪除
+    await runDelete(plan);
     return true;
   };
+  const toggleSelected = (id) => setSelection(toggleSelection(items, selection, id));
+  const previewBatchDelete = () => setDeletePlan(planDelete({ items, deps: depRows, ids: expandSelection(items, selection) }));
+  const confirmBatchDelete = async () => {
+    await runDelete(deletePlan);
+    const n = deletePlan.ids.length;
+    setDeletePlan(null); setSelection(null);
+    showToast({ msg: `已刪除 ${n} 個項目` });
+  };
+  useEsc(() => setSelection(null), !!selection && !deletePlan);
   const moveCurrent = async (dir) => {
     const ups = moveSibling(items, editor.form.id, dir);
     if (!ups.length) return;
@@ -576,17 +603,25 @@ export default function SchedulePage({ db, projectId, region, info, tasks, glass
     const wd = row.start && row.end && it.kind !== "milestone" ? workdaysBetween(row.start, row.end, calendar) : null;
     const dim = st === "done";
     const marker = it.kind === "milestone" ? "◆" : it.kind === "phase" ? "▾" : "▬";
+    const picking = !!selection && !it.derived;
+    const picked = picking && selection.has(it.id);
+    const activate = () => (selection ? toggleSelected(it.id) : openEdit(it.id));
     return (
-      <div key={it.id} title={it.derived ? "專案資訊的日期，請到「專案資訊」修改" : it.description || "點一下編輯"}
+      <div key={it.id} title={it.derived ? "專案資訊的日期，請到「專案資訊」修改" : picking ? "點一下勾選" : it.description || "點一下編輯"}
         role={it.derived ? undefined : "button"} tabIndex={it.derived ? undefined : 0}
-        onClick={it.derived ? undefined : () => openEdit(it.id)}
-        onKeyDown={it.derived ? undefined : (e) => { if (e.key === "Enter") openEdit(it.id); }}
+        onClick={it.derived ? undefined : activate}
+        onKeyDown={it.derived ? undefined : (e) => { if (e.key === "Enter") activate(); }}
         onMouseEnter={it.derived ? undefined : () => setHoverId(it.id)} onMouseLeave={it.derived ? undefined : () => setHoverId(null)}
         style={{ height: x.h, display: "grid", gridTemplateColumns: `1fr ${COL_DATE}px ${COL_WD}px`, alignItems: "center",
           padding: "0 10px", borderBottom: "1px solid var(--border)", fontSize: 13, boxSizing: "border-box",
           cursor: it.derived ? "default" : "pointer", opacity: impact && !impact.members.has(it.id) ? 0.4 : 1,
-          background: hoverId === it.id ? "var(--row-hover)" : impact?.members.has(it.id) ? "var(--accent-light)" : "transparent" }}>
+          background: picked ? "var(--accent-light)" : hoverId === it.id ? "var(--row-hover)" : impact?.members.has(it.id) ? "var(--accent-light)" : "transparent" }}>
         <div style={{ display: "flex", alignItems: "center", gap: 6, minWidth: 0, paddingLeft: row.depth * 16 }}>
+          {picking && (
+            <input type="checkbox" checked={picked} aria-label={`勾選 ${it.name}`} onChange={() => toggleSelected(it.id)}
+              onClick={(e) => e.stopPropagation()} onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") e.stopPropagation(); }}
+              style={{ margin: 0, flexShrink: 0, accentColor: "var(--accent)", cursor: "pointer" }}/>
+          )}
           <span style={{ fontSize: 9, flexShrink: 0, color: it.derived ? "var(--purple)" : st ? STATUS[st].color : "var(--text-subtle)" }}>{marker}</span>
           <span style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", minWidth: 0,
             color: "var(--text)", fontWeight: it.kind === "phase" ? 500 : 400, opacity: dim ? 0.55 : 1,
@@ -602,7 +637,7 @@ export default function SchedulePage({ db, projectId, region, info, tasks, glass
             <span style={{ fontSize: 10, flexShrink: 0, padding: "1px 6px", borderRadius: 10, background: "var(--red-light)", color: "var(--red)" }}
               title={violatedBySucc.get(it.id).map((e) => `起日早於前置任務「${itemName.get(e.dep.pred) ?? ""}」完成後的最早可開始日 ${e.earliest}（早了 ${e.slipWd} 個工作日）`).join("\n")}>早於前置</span>
           )}
-          {!it.derived && hasDown.has(it.id) && (() => {
+          {!it.derived && !selection && hasDown.has(it.id) && (() => {
             const on = impactId === it.id;
             return (
               <button type="button" aria-label="顯示影響範圍" aria-pressed={on}
@@ -788,7 +823,7 @@ export default function SchedulePage({ db, projectId, region, info, tasks, glass
   // 拖曳用事件委派：bar 只標 data-drag="id|mode"，由外層統一處理（handle 在 bar 裡面，closest 會先找到 handle）
   const onBodyDown = (e) => {
     const t = e.target.closest?.("[data-drag]");
-    if (!t) return;
+    if (!t || selection) return;
     const [id, mode] = t.dataset.drag.split("|");
     const r = itemRows.find((x) => x.row.item.id === id);
     if (r) beginDrag(e, r.row, mode);
@@ -847,6 +882,12 @@ export default function SchedulePage({ db, projectId, region, info, tasks, glass
             style={{ background: "var(--surface)", color: "var(--text-mid)", border: "1px solid var(--border)", borderRadius: 8, padding: "8px 16px", fontSize: 13,
               cursor: "pointer", fontFamily: "inherit" }}>重存基準線</button>
         )}
+        {hasItems && (taskRows.length > 0) && (
+          <button onClick={() => { setImpactId(null); setSelection(selection ? null : new Set()); }} disabled={dep.status !== "ready"} aria-pressed={!!selection}
+            title="勾選多個項目一次刪除"
+            style={{ background: selection ? "var(--accent-light)" : "var(--surface)", color: selection ? "var(--accent-text)" : "var(--text-mid)", border: `1px solid ${selection ? "var(--accent)" : "var(--border)"}`,
+              borderRadius: 8, padding: "8px 16px", fontSize: 13, cursor: dep.status === "ready" ? "pointer" : "default", opacity: dep.status === "ready" ? 1 : 0.5, fontFamily: "inherit" }}>批次刪除</button>
+        )}
         <button onClick={() => setExporting(true)} disabled={cal.status === "loading" || !hasItems}
           style={{ background: "var(--surface)", color: "var(--text-mid)", border: "1px solid var(--border)", borderRadius: 8, padding: "8px 16px", fontSize: 13,
             cursor: cal.status === "loading" || !hasItems ? "default" : "pointer", opacity: cal.status === "loading" || !hasItems ? 0.5 : 1, fontFamily: "inherit" }}>匯出</button>
@@ -875,6 +916,16 @@ export default function SchedulePage({ db, projectId, region, info, tasks, glass
           )}
         </div>
       ))}
+
+      {selection && (
+        <div style={{ marginBottom: 10, display: "flex", alignItems: "center", gap: 10, padding: "6px 8px 6px 12px", border: "1px solid var(--accent)", borderRadius: 10, background: "var(--surface-raised)", fontSize: 12, color: "var(--text-mid)" }}>
+          <span style={{ flex: 1, minWidth: 0 }}>已勾選 {expandSelection(items, selection).size} 項 · 勾階段會連同底下任務</span>
+          <button type="button" onClick={() => setSelection(null)}
+            style={{ padding: "4px 12px", borderRadius: 6, fontSize: 12, fontFamily: "inherit", cursor: "pointer", border: "1px solid var(--border)", background: "var(--surface)", color: "var(--text-mid)" }}>取消</button>
+          <button type="button" disabled={!selection.size} onClick={previewBatchDelete}
+            style={{ padding: "4px 12px", borderRadius: 6, fontSize: 12, fontFamily: "inherit", cursor: selection.size ? "pointer" : "default", opacity: selection.size ? 1 : 0.5, border: "1px solid var(--red)", background: "transparent", color: "var(--red)" }}>預覽並刪除…</button>
+        </div>
+      )}
 
       {impact && (
         <div style={{ marginBottom: 10, border: "1px solid var(--border)", borderRadius: 10, background: "var(--surface-raised)", fontSize: 12, color: "var(--text-mid)" }}>
@@ -985,6 +1036,10 @@ export default function SchedulePage({ db, projectId, region, info, tasks, glass
       {rebaselining && (
         <BaselineDialog latest={bl.latest} fmtTime={fmtTime} useEsc={useEsc} onClose={() => setRebaselining(false)}
           onSave={async (reason) => { await recordBaseline({ kind: "manual", reason, tasks }); setRebaselining(false); showToast({ msg: "已存成新的基準線" }); }}/>
+      )}
+      {deletePlan && (
+        <BatchDeleteDialog plan={deletePlan} nameOf={(id) => itemName.get(id) ?? "（未命名）"} useEsc={useEsc}
+          onConfirm={confirmBatchDelete} onClose={() => setDeletePlan(null)}/>
       )}
       {exporting && (
         <ExportDialog hotelName={info?.name} items={items} deps={depRows} cal={calendar} today={today} useEsc={useEsc} onClose={() => setExporting(false)}/>

@@ -353,3 +353,9 @@
 - 程式：`layout.js` 新增純函式 `sameSpan`／`overlapsSpan`／`spanLabel`（`layout.test.js` 加 3 項測試）；`SchedulePage.jsx` 的 `hlSel` state、`toggleHl`、表頭 onClick、body 的 band。
 - 驗證：168 項測試、eslint、vite build；以合成資料在 Chromium 實測（點週／月／日、再點取消、切縮放保留、淺色與深色主題）。
 - 未做：多選／Shift 拉範圍、非進行中項目淡化、Esc 取消（`useEsc` 是共用堆疊，未接）。
+
+## 批次刪除（2026-12-29）
+
+時程頁「批次刪除」：勾選 → 預覽（刪除清單、重接的相依、會沒有前置的項目、里程碑警示）→ 單一交易寫入。
+單筆刪除走同一條路徑，前後任務也會重接。保留項目的日期不自動移動；沒有復原（暫緩）。
+重接規則在 `src/schedule/batchDelete.js`；寫入是 RPC `schedule_delete_tasks`（migration `20261229_schedule_delete_tasks_rpc.sql`，已 apply）。
