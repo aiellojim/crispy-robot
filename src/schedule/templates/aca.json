@@ -1,7 +1,7 @@
 {
   "id": "aca",
   "name": "ACA 標準時程",
-  "version": 4,
+  "version": 5,
   "kickoffId": "CORE01",
   "goLiveId": "CORE04",
   "stages": [
@@ -998,7 +998,7 @@
       "id": "SC03",
       "module": "SiteChat",
       "stage": "測試與 UAT",
-      "name": "SiteChat 功能測試（含開單流程）",
+      "name": "SiteChat 功能測試",
       "kind": "task",
       "days": 3,
       "preds": [
