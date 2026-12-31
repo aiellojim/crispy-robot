@@ -1,7 +1,7 @@
 {
   "id": "aca",
   "name": "ACA 標準時程",
-  "version": 5,
+  "version": 6,
   "kickoffId": "CORE01",
   "goLiveId": "CORE04",
   "stages": [
@@ -507,24 +507,11 @@
       "name": "與交換機廠商確認對接資訊",
       "kind": "task",
       "days": 5,
-      "preds": [
-        {
-          "ref": "ACA03",
-          "lag": 0
-        },
-        {
-          "ref": "ACA05",
-          "lag": 0
-        },
-        {
-          "ref": "ACA07",
-          "lag": 0
-        }
-      ],
+      "preds": [],
       "owner": "Aiello / 廠商",
       "customerVisible": true,
       "condition": null,
-      "note": "與第一輪 UAT 同一天開始"
+      "note": "沒有前置＝從 Kick-off 當天開始；可以早於 Kick-off 先跟廠商確認，套用後自行把日期往前拉"
     },
     {
       "id": "PBX02",
@@ -535,6 +522,10 @@
       "days": 5,
       "preds": [
         {
+          "ref": "PBX01",
+          "lag": 0
+        },
+        {
           "ref": "ACA03",
           "lag": 0
         },
@@ -550,7 +541,7 @@
       "owner": "Aiello / 廠商",
       "customerVisible": true,
       "condition": null,
-      "note": "與第一輪 UAT 同一天開始；與 PBX01 同一天開始"
+      "note": "要等 PBX01 與 ACA 設定都完成"
     },
     {
       "id": "ST02",

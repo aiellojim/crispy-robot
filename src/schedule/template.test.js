@@ -47,7 +47,7 @@ test('ACA 範本：沒加選新模組時的項目與相依（ACA04 移除、新�
   assert.equal(only.items.reduce((n, i) => n + i.preds.length, 0), 27);
   const pbx = expandTemplates(ACA, SEL);
   assert.equal(pbx.items.length, 20);
-  assert.equal(pbx.items.reduce((n, i) => n + i.preds.length, 0), 32);
+  assert.equal(pbx.items.reduce((n, i) => n + i.preds.length, 0), 30); // v6：PBX01 少 3 條、PBX02 多 1 條
 });
 
 test('ACA 範本：各模組加選後的項目數，ACA08／ACA11 的前置，與階段順序', () => {
@@ -123,6 +123,8 @@ test('expandTemplates：ACA＋PBX 全部納入，階段順序依第一次出現�
   assert.deepEqual(ex.stages.map((s) => s.name), ['啟動', '資料收集', '設定與開發', '串接', '測試與 UAT', '上線']);
   const byId = new Map(ex.items.map((i) => [i.id, i]));
   assert.deepEqual(byId.get('ACA03').preds.map((p) => p.pred).sort(), ['ACA01', 'ACA02']);
+  assert.deepEqual(byId.get('PBX01').preds, []);
+  assert.deepEqual(byId.get('PBX02').preds.map((p) => p.pred).sort(), ['ACA03', 'ACA05', 'ACA07', 'PBX01']);
   assert.deepEqual(byId.get('ACA06').preds.map((p) => p.pred).sort(), ['PBX01', 'PBX02']);
   assert.deepEqual(byId.get('ACA08').preds.map((p) => p.pred).sort(), ['ACA03', 'ACA05', 'ACA07', 'ACA14']); // 不含 ACA06
   assert.deepEqual(byId.get('ACA11').preds.map((p) => p.pred).sort(), ['ACA06', 'ACA10']);
@@ -175,7 +177,7 @@ test('正推：ACA＋PBX，kick-off 2026-12-14，跨週末與 12/25、1/1 假日
   const want = {
     CORE01: ['2026-12-14', '2026-12-14'], ACA01: ['2026-12-15', '2026-12-21'], ACA02: ['2026-12-15', '2026-12-21'],
     ACA03: ['2026-12-22', '2026-12-29'], ACA14: ['2026-12-22', '2026-12-29'], ACA05: ['2026-12-22', '2026-12-29'], ACA07: ['2026-12-22', '2026-12-29'],
-    PBX01: ['2026-12-30', '2027-01-06'], PBX02: ['2026-12-30', '2027-01-06'], ACA08: ['2026-12-30', '2027-01-04'],
+    PBX01: ['2026-12-14', '2026-12-18'], PBX02: ['2026-12-30', '2027-01-06'], ACA08: ['2026-12-30', '2027-01-04'],
     ACA06: ['2027-01-07', '2027-01-13'], ACA09: ['2027-01-05', '2027-01-11'], ACA10: ['2027-01-12', '2027-01-12'],
     ACA11: ['2027-01-14', '2027-01-18'], ACA12: ['2027-01-19', '2027-01-25'], ACA13: ['2027-01-26', '2027-01-26'],
     CORE05: ['2027-01-27', '2027-01-27'], CORE02: ['2027-01-27', '2027-01-29'], CORE03: ['2027-02-01', '2027-02-01'], CORE04: ['2027-02-02', '2027-02-02'],
@@ -197,7 +199,8 @@ test('正推：kick-off 落在週末會順延到下一個工作日；沒有前�
 test('正推：關鍵路徑含 PBX 與 ACA06（它讓第二輪 UAT 晚一天），第一輪 UAT 與修正各有 1 個工作日浮動', () => {
   const ex = expandTemplates(ACA, SEL);
   const r = scheduleForward({ items: ex.items, kickoffId: ex.kickoffId, goLiveId: ex.goLiveId, kickoff: '2026-12-14', cal: CAL });
-  for (const id of ['CORE01', 'ACA01', 'ACA02', 'ACA03', 'ACA07', 'PBX01', 'PBX02', 'ACA06', 'ACA11', 'ACA12', 'ACA13', 'CORE02', 'CORE03', 'CORE04']) assert.ok(r.critical.has(id), id);
+  for (const id of ['CORE01', 'ACA01', 'ACA02', 'ACA03', 'ACA07', 'PBX02', 'ACA06', 'ACA11', 'ACA12', 'ACA13', 'CORE02', 'CORE03', 'CORE04']) assert.ok(r.critical.has(id), id);
+  assert.ok(!r.critical.has('PBX01')); // 從 Kick-off 就開始，不影響上線日
   for (const id of ['ACA08', 'ACA09', 'ACA10']) { assert.ok(!r.critical.has(id), id); assert.equal(r.slack.get(id), 1, id); }
 });
 
