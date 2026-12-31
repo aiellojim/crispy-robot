@@ -585,3 +585,10 @@ migration 檔裡，是透過 Supabase MCP／Dashboard 直接建的，本 repo �
 - 天成飯店集團（代碼 `cosmos`）的實際規格取自 eb-console Settings > Layout & Size > Individual sizes（Desktop：launcher 120／welcome 120／header 32／card 90／message 100 px；Mobile：launcher 90，其餘沿用 Desktop）。
 - SiteChat settings 表單的 `SITECHAT_VARIANT_SPECS` 存這些實際 px；預覽是縮小手機框，比照 eb-console Live Preview 縮放（頭像 ×0.7、Launcher ×0.8），有 mobile 規格時預覽標題列出現 Desktop／Mobile 切換。飯店端不顯示任何集團規格文字。
 - 新增集團：表單 `SITECHAT_VARIANT_SPECS` 加一筆 ＋ 儀表板 `SITECHAT_VARIANTS` 加一筆。
+
+## 冬季下雪特效（2026-12-31，`src/snow/`）
+- 只在 12–2 月顯示，預設開；個人設定可關（localStorage `hotel-dash-snow`，每台瀏覽器各自記）。`prefers-reduced-motion` 不顯示；窄螢幕／觸控只飄雪不積雪。
+- canvas 是 `pointer-events:none`、zIndex 9998：在頁首（10000）與所有彈窗底下。清雪靠監聽 window 的 pointermove，不攔截點擊。
+- 頁首積雪貼在有 `data-snow-ledge` 的元素下緣；**改頁首時要保留這個屬性**，不然頁首那條雪會消失。
+- 積雪計算是純函式（`pile.js`，有測試）；量測版面每 250ms 一次，不要放進每一格動畫。
+- 沒做：雪球、吉祥物（Jim 2026-12-31 決定先不做）。

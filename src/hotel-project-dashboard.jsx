@@ -4,6 +4,7 @@ import { createClient } from "@supabase/supabase-js";
 import OrganicLoader from "./OrganicLoader.jsx";
 import SchedulePage from "./schedule/SchedulePage.jsx";
 import OverviewPage from "./overview/OverviewPage.jsx";
+import SnowLayer, { SnowSetting } from "./snow/SnowLayer.jsx";
 import { useIme } from "./ime.js";
 import { healthOfProject, HEALTH_STYLE } from "./health/fromProject.js";
 import { waitingOnLabel } from "../supabase/functions/_shared/health.js";
@@ -4019,7 +4020,7 @@ const ProjectDetail = ({ project, isNew, onUpdate, onBack, onDelete, allPics, se
 
       {/* Header — 跟 App 的 Global Header 是不同元件（這份是 ProjectDetail 自己的），
           所以之前換玻璃材質時沒有一起套到，這裡補上同一套處理 */}
-      <div style={{ ...GLASS,
+      <div data-snow-ledge style={{ ...GLASS,
         borderBottom:`1px solid ${C.border}`, padding:"0 40px",
         display:"flex", alignItems:"center", justifyContent:"space-between",
         height:60, position:"sticky", top:0, zIndex:10000 }}>
@@ -4050,7 +4051,7 @@ const ProjectDetail = ({ project, isNew, onUpdate, onBack, onDelete, allPics, se
       </div>
 
       {/* Tab nav */}
-      <div style={{ ...GLASS, borderBottom:`1px solid ${C.border}`, padding:"0 40px", display:"flex" }}>
+      <div data-snow-ledge style={{ ...GLASS, borderBottom:`1px solid ${C.border}`, padding:"0 40px", display:"flex" }}>
         {STEPS.map((s,i) => {
           const locked = (i===1&&!canBatch1)||(i===2&&!canBatch2);
           const tip    = i===1?"請先選購 AVA、ACA 或 GW":"請先選購 AVA 或 GW";
@@ -5114,6 +5115,7 @@ const UserSettingsPanel = ({ profile, userId, onClose, onSaved }) => {
               cursor:"pointer", fontFamily:"inherit", transition:"background 0.2s" }}>
             {saving?"儲存中…":saved?"✓ 已儲存":"儲存設定"}
           </button>
+          <SnowSetting/>
         </div>
         <div style={{ padding:"16px 20px", borderTop:"1px solid var(--border)" }}>
           <button onClick={logout}
@@ -5590,7 +5592,7 @@ export default function App() {
 
       {/* Global header — always visible */}
       {!isDetailView && (
-        <div style={{ ...GLASS,
+        <div data-snow-ledge style={{ ...GLASS,
           borderBottom:`1px solid ${C.border}`, position:"sticky", top:0, zIndex:10000 }}>
           {/* Top bar */}
           <div style={{ padding:"0 40px", display:"flex", alignItems:"center", justifyContent:"space-between", height:60 }}>
@@ -5773,6 +5775,8 @@ export default function App() {
           </div>
         </div>
       )}
+
+      <SnowLayer isDark={isDarkTheme}/>
 
       {/* 🥚 jim mode debug HUD */}
       {jimMode && <DebugHud projects={projects} allTasks={allTasks}/>}
